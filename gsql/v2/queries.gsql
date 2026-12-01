@@ -1,0 +1,219 @@
+// Round 2 installed queries: the ONLY way the agent reads the graph while answering.
+// Classic GSQL syntax (no SYNTAX v2). Every query is a general capability; none names a
+// question, an entity or a year. String filters arrive as LIKE patterns on normalised,
+// space-padded keys built by the tool layer ('% men s 100 metres %').
+USE GRAPH $GRAPH
+
+// 1. Find events by sport / Games / name words
+CREATE OR REPLACE QUERY q_find_events(STRING sport_key, INT year, STRING season, STRING name_like, INT max_rows) FOR GRAPH $GRAPH {
+  Seed = {Event.*};
+  M = SELECT e FROM Seed:e
+      WHERE (sport_key == "" OR e.sport_key == sport_key) AND (year == 0 OR e.year == year)
+        AND (season == "" OR e.season == season) AND e.event_key LIKE name_like;
+  R = SELECT e FROM M:e ORDER BY e.year ASC, e.id ASC LIMIT max_rows;
+  PRINT M.size() AS matched;
+  PRINT R[R.id, R.title, R.event_name, R.event_key, R.series_key, R.sport, R.year, R.season, R.venue, R.date_raw,
+          R.competitors, R.nations, R.teams, R.synthetic] AS events;
+}
+
+// 2. Everything recorded for given events: attributes, medallists, nation medals, placings
+CREATE OR REPLACE QUERY q_event_details(SET<STRING> ids) FOR GRAPH $GRAPH {
+  TYPEDEF TUPLE<STRING athlete_id, STRING athlete, STRING medal, STRING slot, STRING noc, INT team_size, INT pos> Med;
+  TYPEDEF TUPLE<STRING athlete_id, STRING athlete, INT rnk, STRING rank_text, STRING noc> Plc;
+  TYPEDEF TUPLE<STRING noc, STRING medal, STRING slot> NMed;
+  ListAccum<Med> @medals;
+  ListAccum<Plc> @placings;
+  ListAccum<NMed> @nation_medals;
+  Seed = {Event.*};
+  E = SELECT e FROM Seed:e WHERE e.id IN ids;
+  A = SELECT a FROM E:e -(rev_MEDAL:r)-> Athlete:a
+      ACCUM e.@medals += Med(a.id, a.name, r.medal, r.slot, r.noc, r.team_size, r.rank);
+  N = SELECT n FROM E:e -(rev_NATION_MEDAL:r)-> Nation:n ACCUM e.@nation_medals += NMed(n.id, r.medal, r.slot);
+  P = SELECT a FROM E:e -(rev_PLACED:r)-> Athlete:a ACCUM e.@placings += Plc(a.id, a.name, r.rank, r.rank_text, r.noc);
+  PRINT E[E.id, E.title, E.event_name, E.series_key, E.sport, E.year, E.season, E.venue, E.date_raw, E.competitors,
+          E.nations, E.teams, E.win_value, E.synthetic, E.@medals, E.@nation_medals, E.@placings] AS events;
+}
+
+// 3. Medal table for one sport at one Games (counts every medal slot per nation)
+CREATE OR REPLACE QUERY q_medal_table(STRING sport_key, INT year, STRING season, STRING medal) FOR GRAPH $GRAPH {
+  MapAccum<STRING, SumAccum<INT>> @@medals_by_nation;
+  MapAccum<STRING, SetAccum<STRING>> @@events_by_nation;
+  SetAccum<STRING> @@events_scanned;
+  Seed = {Event.*};
+  E = SELECT e FROM Seed:e
+      WHERE e.sport_key == sport_key AND e.year == year AND (season == "" OR e.season == season)
+      POST-ACCUM (e) @@events_scanned += e.id;
+  N = SELECT n FROM E:e -(rev_NATION_MEDAL:r)-> Nation:n
+      WHERE medal == "" OR r.medal == medal
+      ACCUM @@medals_by_nation += (n.id -> 1), @@events_by_nation += (n.id -> e.id);
+  PRINT @@medals_by_nation AS medals_by_nation, @@events_by_nation AS events_by_nation,
+        @@events_scanned AS events_scanned;
+}
+
+// 4. One event across every Games in the corpus (same series_key: name without sport word / filler)
+CREATE OR REPLACE QUERY q_event_series(STRING sport_key, STRING series_key, STRING season) FOR GRAPH $GRAPH {
+  SetAccum<STRING> @gold;
+  SetAccum<STRING> @gold_noc;
+  Seed = {Event.*};
+  E = SELECT e FROM Seed:e
+      WHERE e.series_key == series_key AND (sport_key == "" OR e.sport_key == sport_key)
+        AND (season == "" OR e.season == season);
+  A = SELECT a FROM E:e -(rev_MEDAL:r)-> Athlete:a WHERE r.medal == "gold" ACCUM e.@gold += a.name;
+  N = SELECT n FROM E:e -(rev_NATION_MEDAL:r)-> Nation:n WHERE r.medal == "gold" ACCUM e.@gold_noc += n.id;
+  PRINT E[E.id, E.title, E.event_name, E.sport, E.year, E.season, E.competitors, E.nations, E.teams,
+          E.synthetic, E.@gold, E.@gold_noc] AS series;
+}
+
+// 5. Athletes whose name contains the given words
+CREATE OR REPLACE QUERY q_find_athletes(STRING name_like, INT max_rows) FOR GRAPH $GRAPH {
+  SumAccum<INT> @n_medals;
+  Seed = {Athlete.*};
+  A = SELECT a FROM Seed:a WHERE a.name_key LIKE name_like;
+  X = SELECT e FROM A:a -(MEDAL:m)-> Event:e ACCUM a.@n_medals += 1;
+  R = SELECT a FROM A:a ORDER BY a.@n_medals DESC, a.id ASC LIMIT max_rows;
+  PRINT R[R.id, R.name, R.@n_medals] AS athletes;
+}
+
+// 6. Every medal and every recorded placing of given athletes
+CREATE OR REPLACE QUERY q_athlete_record(SET<STRING> ids) FOR GRAPH $GRAPH {
+  TYPEDEF TUPLE<STRING event_id, INT yr, STRING season, STRING sport, STRING event_name, STRING medal, STRING noc, INT team_size> M;
+  TYPEDEF TUPLE<STRING event_id, INT yr, STRING sport, STRING event_name, INT rnk, STRING rank_text, STRING noc> P;
+  ListAccum<M> @medals;
+  ListAccum<P> @placings;
+  Seed = {Athlete.*};
+  A = SELECT a FROM Seed:a WHERE a.id IN ids;
+  X = SELECT e FROM A:a -(MEDAL:m)-> Event:e
+      ACCUM a.@medals += M(e.id, e.year, e.season, e.sport, e.event_name, m.medal, m.noc, m.team_size);
+  Y = SELECT e FROM A:a -(PLACED:p)-> Event:e
+      ACCUM a.@placings += P(e.id, e.year, e.sport, e.event_name, p.rank, p.rank_text, p.noc);
+  PRINT A[A.id, A.name, A.@medals, A.@placings] AS athletes;
+}
+
+// 7. Athletes who won the same event (same sport, same series_key) at min_times or more Games
+CREATE OR REPLACE QUERY q_repeat_winners(STRING sport_key, STRING medal, INT min_times) FOR GRAPH $GRAPH {
+  MapAccum<STRING, SetAccum<INT>> @@years;
+  MapAccum<STRING, SetAccum<STRING>> @@docs;
+  MapAccum<STRING, STRING> @@label;
+  MapAccum<STRING, SetAccum<INT>> @@rep_years;
+  MapAccum<STRING, SetAccum<STRING>> @@rep_docs;
+  MapAccum<STRING, STRING> @@rep_label;
+  Seed = {Event.*};
+  E = SELECT e FROM Seed:e WHERE sport_key == "" OR e.sport_key == sport_key;
+  A = SELECT a FROM E:e -(rev_MEDAL:r)-> Athlete:a
+      WHERE r.medal == medal
+      ACCUM @@years += (a.id + "|" + e.sport_key + "|" + e.series_key -> e.year),
+            @@docs += (a.id + "|" + e.sport_key + "|" + e.series_key -> e.id),
+            @@label += (a.id + "|" + e.sport_key + "|" + e.series_key -> a.name + " || " + e.sport + " || " + e.event_name);
+  FOREACH (k, v) IN @@years DO
+    IF v.size() >= min_times THEN
+      @@rep_years += (k -> v);
+      @@rep_docs += (k -> @@docs.get(k));
+      @@rep_label += (k -> @@label.get(k));
+    END;
+  END;
+  PRINT @@rep_years AS years, @@rep_docs AS docs, @@rep_label AS labels;
+}
+
+// 8. The Games immediately before / after a year, among the Games in the corpus
+CREATE OR REPLACE QUERY q_adjacent_games(INT year, STRING season) FOR GRAPH $GRAPH {
+  MaxAccum<INT> @@previous_year;
+  MinAccum<INT> @@next_year;
+  SetAccum<INT> @@all_years;
+  Seed = {Games.*};
+  G = SELECT g FROM Seed:g WHERE g.season == season POST-ACCUM (g) @@all_years += g.year;
+  P = SELECT g FROM G:g WHERE g.year < year POST-ACCUM (g) @@previous_year += g.year;
+  N = SELECT g FROM G:g WHERE g.year > year POST-ACCUM (g) @@next_year += g.year;
+  PRINT @@previous_year AS previous_year, @@next_year AS next_year, @@all_years AS all_years;
+}
+
+// 9. People (directors, cast, officeholders) whose name contains the given words
+CREATE OR REPLACE QUERY q_find_people(STRING name_like, INT max_rows) FOR GRAPH $GRAPH {
+  Seed = {Person.*};
+  P = SELECT p FROM Seed:p WHERE p.name_key LIKE name_like ORDER BY p.id ASC LIMIT max_rows;
+  PRINT P[P.id, P.name] AS people;
+}
+
+// 10. Films by director / cast member and/or title words and year range, with gross/budget ratio
+CREATE OR REPLACE QUERY q_films(STRING person_like, STRING role, STRING title_like, INT year_from, INT year_to) FOR GRAPH $GRAPH {
+  SetAccum<STRING> @directors;
+  SetAccum<STRING> @cast;
+  MaxAccum<DOUBLE> @gross_to_budget;
+  AllP = {Person.*};
+  AllF = {Film.*};
+  P = SELECT p FROM AllP:p WHERE person_like != "%" AND p.name_key LIKE person_like;
+  D = SELECT f FROM P:p -(DIRECTED:x)-> Film:f WHERE role == "director" OR role == "any";
+  C = SELECT f FROM P:p -(STARRED_IN:x)-> Film:f WHERE role == "cast" OR role == "any";
+  T = SELECT f FROM AllF:f WHERE person_like == "%";
+  F0 = D UNION C UNION T;
+  F = SELECT f FROM F0:f
+      WHERE f.title_key LIKE title_like AND (year_from == 0 OR f.year >= year_from) AND (year_to == 0 OR f.year <= year_to);
+  X1 = SELECT p FROM F:f -(rev_DIRECTED:x)-> Person:p ACCUM f.@directors += p.name;
+  X2 = SELECT p FROM F:f -(rev_STARRED_IN:x)-> Person:p ACCUM f.@cast += p.name;
+  X3 = SELECT f FROM F:f
+       WHERE f.budget_low > 0 AND f.gross_low > 0 AND f.budget_currency == f.gross_currency
+       POST-ACCUM f.@gross_to_budget += f.gross_low / f.budget_low;
+  PRINT F[F.id, F.title, F.year, F.released, F.budget_raw, F.budget_low, F.budget_high, F.budget_currency,
+          F.gross_raw, F.gross_low, F.gross_high, F.gross_currency, F.@gross_to_budget, F.@directors, F.@cast] AS films;
+}
+
+// 11. Terms in office, filtered by holder name and/or office words, with predecessors and successors
+CREATE OR REPLACE QUERY q_offices(STRING person_like, STRING office_like) FOR GRAPH $GRAPH {
+  SetAccum<STRING> @holder;
+  SetAccum<STRING> @predecessors;
+  SetAccum<STRING> @successors;
+  Seed = {Tenure.*};
+  T = SELECT t FROM Seed:t WHERE t.office_key LIKE office_like;
+  H = SELECT p FROM T:t -(rev_HELD_OFFICE:r)-> Person:p WHERE p.name_key LIKE person_like ACCUM t.@holder += p.name;
+  T2 = SELECT t FROM T:t WHERE t.@holder.size() > 0;
+  X = SELECT p FROM T2:t -(PRECEDED_BY:e)-> Person:p ACCUM t.@predecessors += p.name;
+  Y = SELECT p FROM T2:t -(SUCCEEDED_BY:e)-> Person:p ACCUM t.@successors += p.name;
+  PRINT T2[T2.id, T2.doc_id, T2.office, T2.position, T2.term_start, T2.term_end,
+           T2.predecessor_raw, T2.successor_raw, T2.@holder, T2.@predecessors, T2.@successors] AS tenures;
+}
+
+// 12. Source records about given events / athletes, or whose text contains the given words
+CREATE OR REPLACE QUERY q_sources(SET<STRING> event_ids, SET<STRING> athlete_ids, STRING text_like) FOR GRAPH $GRAPH {
+  SetAccum<STRING> @linked_events;
+  AllE = {Event.*};
+  AllA = {Athlete.*};
+  AllS = {Source.*};
+  Ev = SELECT e FROM AllE:e WHERE e.id IN event_ids;
+  S1 = SELECT s FROM Ev:e -(rev_ABOUT_EVENT:x)-> Source:s;
+  At = SELECT a FROM AllA:a WHERE a.id IN athlete_ids;
+  S2 = SELECT s FROM At:a -(rev_ABOUT_ATHLETE:x)-> Source:s;
+  S3 = SELECT s FROM AllS:s WHERE text_like != "%" AND s.body_key LIKE text_like;
+  S = S1 UNION S2 UNION S3;
+  L = SELECT e FROM S:s -(ABOUT_EVENT:x)-> Event:e ACCUM s.@linked_events += e.id;
+  PRINT S[S.id, S.title, S.source_label, S.authority, S.published_utc, S.published_raw, S.body, S.@linked_events] AS sources;
+}
+
+// 13. Keyword search over all text chunks (optionally inside one document); score = patterns matched
+CREATE OR REPLACE QUERY q_search_text(SET<STRING> patterns, STRING doc_id, INT k) FOR GRAPH $GRAPH {
+  SumAccum<INT> @score;
+  AllC = {Chunk.*};
+  C0 = SELECT c FROM AllC:c WHERE doc_id == "" OR c.doc_id == doc_id;
+  FOREACH p IN patterns DO
+    X = SELECT c FROM C0:c WHERE c.text_key LIKE p POST-ACCUM c.@score += 1;
+  END;
+  R = SELECT c FROM C0:c WHERE c.@score > 0 ORDER BY c.@score DESC, c.id ASC LIMIT k;
+  PRINT R[R.id, R.doc_id, R.title, R.text, R.@score] AS chunks;
+}
+
+// 14. Infobox facts of any document type (title / field name / value filters)
+CREATE OR REPLACE QUERY q_infobox_fields(STRING title_like, STRING fname_like, STRING value_like, INT max_rows) FOR GRAPH $GRAPH {
+  Seed = {InfoField.*};
+  M = SELECT f FROM Seed:f
+      WHERE f.title_key LIKE title_like AND f.fname LIKE fname_like AND f.fvalue_key LIKE value_like;
+  R = SELECT f FROM M:f ORDER BY f.id ASC LIMIT max_rows;
+  PRINT M.size() AS matched;
+  PRINT R[R.id, R.doc_id, R.title, R.kind, R.fname, R.fvalue] AS fields;
+}
+
+// 15. Read one document's full text (the tool trims it)
+CREATE OR REPLACE QUERY q_read_document(STRING doc_id) FOR GRAPH $GRAPH {
+  Seed = {Document.*};
+  D = SELECT d FROM Seed:d WHERE d.id == doc_id;
+  PRINT D[D.id, D.title, D.kind, D.synthetic, D.text] AS documents;
+}
+
+INSTALL QUERY ALL

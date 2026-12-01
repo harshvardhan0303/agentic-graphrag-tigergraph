@@ -1,0 +1,46 @@
+// Round 2 graph schema. Created by build.sh (src/v2/build.py); $GRAPH is replaced by TG_GRAPH.
+// Every value a question compares is a typed attribute so GSQL can count/compare it exactly.
+// Directed edges carry reverse edges so queries can walk both ways.
+USE GRAPH $GRAPH
+CREATE SCHEMA_CHANGE JOB r2_schema FOR GRAPH $GRAPH {
+  ADD VERTEX Document (PRIMARY_ID id STRING, title STRING, title_key STRING, kind STRING, synthetic BOOL, url STRING, text STRING) WITH primary_id_as_attribute="true";
+  ADD VERTEX Chunk    (PRIMARY_ID id STRING, doc_id STRING, title STRING, text STRING, text_key STRING) WITH primary_id_as_attribute="true";
+  ADD VERTEX Event    (PRIMARY_ID id STRING, title STRING, event_name STRING, event_key STRING, sport_key STRING, series_key STRING, sport STRING, games_id STRING, year INT, season STRING,
+                       venue STRING, date_raw STRING, competitors INT, nations INT, teams INT, win_value STRING, synthetic BOOL) WITH primary_id_as_attribute="true";
+  ADD VERTEX Games    (PRIMARY_ID id STRING, year INT, season STRING) WITH primary_id_as_attribute="true";
+  ADD VERTEX Sport    (PRIMARY_ID id STRING, name STRING) WITH primary_id_as_attribute="true";
+  ADD VERTEX Venue    (PRIMARY_ID id STRING, name STRING) WITH primary_id_as_attribute="true";
+  ADD VERTEX Nation   (PRIMARY_ID id STRING, noc STRING) WITH primary_id_as_attribute="true";
+  ADD VERTEX Athlete  (PRIMARY_ID id STRING, name STRING, name_key STRING) WITH primary_id_as_attribute="true";
+  ADD VERTEX Person   (PRIMARY_ID id STRING, name STRING, name_key STRING) WITH primary_id_as_attribute="true";
+  ADD VERTEX Film     (PRIMARY_ID id STRING, title STRING, title_key STRING, year INT, released STRING,
+                       budget_raw STRING, budget_low DOUBLE, budget_high DOUBLE, budget_currency STRING,
+                       gross_raw STRING, gross_low DOUBLE, gross_high DOUBLE, gross_currency STRING) WITH primary_id_as_attribute="true";
+  ADD VERTEX Tenure   (PRIMARY_ID id STRING, doc_id STRING, office STRING, office_key STRING, position INT,
+                       term_start STRING, term_end STRING, predecessor_raw STRING, successor_raw STRING) WITH primary_id_as_attribute="true";
+  ADD VERTEX Source   (PRIMARY_ID id STRING, title STRING, body_key STRING, source_label STRING, authority STRING, published_utc DATETIME,
+                       published_raw STRING, body STRING) WITH primary_id_as_attribute="true";
+
+  ADD VERTEX InfoField (PRIMARY_ID id STRING, doc_id STRING, title STRING, kind STRING, fname STRING, fvalue STRING,
+                       fvalue_key STRING, title_key STRING) WITH primary_id_as_attribute="true";
+
+  ADD DIRECTED EDGE HAS_FIELD    (FROM Document, TO InfoField) WITH REVERSE_EDGE="rev_HAS_FIELD";
+  ADD DIRECTED EDGE HAS_CHUNK    (FROM Document, TO Chunk)    WITH REVERSE_EDGE="rev_HAS_CHUNK";
+  ADD DIRECTED EDGE IN_GAMES     (FROM Event, TO Games)       WITH REVERSE_EDGE="rev_IN_GAMES";
+  ADD DIRECTED EDGE IN_SPORT     (FROM Event, TO Sport)       WITH REVERSE_EDGE="rev_IN_SPORT";
+  ADD DIRECTED EDGE HELD_AT      (FROM Event, TO Venue)       WITH REVERSE_EDGE="rev_HELD_AT";
+  ADD DIRECTED EDGE MEDAL        (FROM Athlete, TO Event, DISCRIMINATOR(slot STRING), medal STRING, noc STRING, team_size INT, rank INT) WITH REVERSE_EDGE="rev_MEDAL";
+  ADD DIRECTED EDGE NATION_MEDAL (FROM Nation, TO Event, DISCRIMINATOR(slot STRING), medal STRING) WITH REVERSE_EDGE="rev_NATION_MEDAL";
+  ADD DIRECTED EDGE PLACED       (FROM Athlete, TO Event, rank INT, rank_text STRING, noc STRING) WITH REVERSE_EDGE="rev_PLACED";
+  ADD DIRECTED EDGE REPRESENTS   (FROM Athlete, TO Nation)    WITH REVERSE_EDGE="rev_REPRESENTS";
+  ADD DIRECTED EDGE DIRECTED     (FROM Person, TO Film)       WITH REVERSE_EDGE="rev_DIRECTED";
+  ADD DIRECTED EDGE STARRED_IN   (FROM Person, TO Film)       WITH REVERSE_EDGE="rev_STARRED_IN";
+  ADD DIRECTED EDGE HELD_OFFICE  (FROM Person, TO Tenure)     WITH REVERSE_EDGE="rev_HELD_OFFICE";
+  ADD DIRECTED EDGE PRECEDED_BY  (FROM Tenure, TO Person, note STRING) WITH REVERSE_EDGE="rev_PRECEDED_BY";
+  ADD DIRECTED EDGE SUCCEEDED_BY (FROM Tenure, TO Person, note STRING) WITH REVERSE_EDGE="rev_SUCCEEDED_BY";
+  ADD DIRECTED EDGE ABOUT_EVENT  (FROM Source, TO Event)      WITH REVERSE_EDGE="rev_ABOUT_EVENT";
+  ADD DIRECTED EDGE ABOUT_ATHLETE (FROM Source, TO Athlete)   WITH REVERSE_EDGE="rev_ABOUT_ATHLETE";
+  ADD DIRECTED EDGE ABOUT_VENUE  (FROM Source, TO Venue)      WITH REVERSE_EDGE="rev_ABOUT_VENUE";
+}
+RUN SCHEMA_CHANGE JOB r2_schema
+DROP JOB r2_schema

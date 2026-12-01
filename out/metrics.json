@@ -1,0 +1,50 @@
+{
+  "public": {
+    "questions": 50,
+    "accuracy_pct": 85.2,
+    "accuracy_method": "Automatic, deterministic fact-level scoring (scripts/score.py, no LLM): not_in_corpus questions score 1 only if we answered not_in_corpus; other questions score the share of atomic facts of the published answer (names, numbers, years) found in our answer after normalisation; long free-text answers score the share of their content words found in our answer and explanation. accuracy_pct = mean score x 100.",
+    "not_in_corpus_answers": 3,
+    "partial_answers": 3,
+    "input_tokens_total": 636596,
+    "output_tokens_total": 51947,
+    "tokens_per_question_avg": 13770.9,
+    "latency_ms_avg": 9328,
+    "latency_ms_p50": 7381,
+    "latency_ms_p95": 19056,
+    "llm_calls_per_question_avg": 5.36,
+    "tigergraph_queries_per_question_avg": 3.3,
+    "trace_steps_per_question_avg": 8.66,
+    "answers_with_tigergraph_step": 50,
+    "total_run_time_s": 466.4,
+    "cost_usd_total": 0.3208
+  },
+  "hidden": {
+    "questions": 50,
+    "accuracy_pct": null,
+    "not_in_corpus_answers": 9,
+    "partial_answers": 2,
+    "input_tokens_total": 953947,
+    "output_tokens_total": 64843,
+    "tokens_per_question_avg": 20375.8,
+    "latency_ms_avg": 11222,
+    "latency_ms_p50": 9220,
+    "latency_ms_p95": 25720,
+    "llm_calls_per_question_avg": 6.5,
+    "tigergraph_queries_per_question_avg": 4.04,
+    "trace_steps_per_question_avg": 10.54,
+    "answers_with_tigergraph_step": 50,
+    "total_run_time_s": 561.1,
+    "cost_usd_total": 0.4483
+  },
+  "settings": {
+    "model": "gemini-3.5-flash-lite",
+    "thinking_level": "low",
+    "temperature": 0,
+    "seed": 20261130,
+    "price_usd_per_1M_tokens": {
+      "input": 0.3,
+      "output": 2.5
+    },
+    "same_code_and_settings_for_both_runs": true
+  }
+}

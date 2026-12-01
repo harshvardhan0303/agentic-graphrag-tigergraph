@@ -87,20 +87,39 @@ class LLMError(RuntimeError):
     pass
 
 
+def thinking_config() -> dict[str, Any] | None:
+    """Gemini 3.x takes a thinking *level*; 2.5 took a token *budget*.
+
+    GEMINI_THINKING_LEVEL (minimal|low|medium|high) wins if set, else
+    GEMINI_THINKING_BUDGET (int) for older models, else the model default.
+    """
+    level = os.environ.get("GEMINI_THINKING_LEVEL", "").strip().lower()
+    if level:
+        if level not in ("minimal", "low", "medium", "high"):
+            raise LLMError(f"GEMINI_THINKING_LEVEL must be minimal|low|medium|high, got {level!r}")
+        return {"thinkingLevel": level.upper()}
+    budget = os.environ.get("GEMINI_THINKING_BUDGET", "").strip()
+    if budget:
+        return {"thinkingBudget": int(budget)}
+    return None
+
+
 class GeminiClient:
     """Minimal REST client. No SDK so the repo stays reproducible from
     requirements.txt alone and so token accounting is never hidden."""
 
     def __init__(self, api_key: str | None = None, model: str | None = None,
-                 temperature: float = 0.0, max_retries: int = 5,
-                 min_interval_s: float = 0.0):
+                 temperature: float = 0.0, max_retries: int = 8,
+                 min_interval_s: float | None = None):
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
         if not self.api_key:
             raise LLMError("GEMINI_API_KEY is not set (see .env.example)")
-        self.model = model or os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
+        self.model = model or os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
         self.temperature = temperature
         self.max_retries = max_retries
-        self.min_interval_s = min_interval_s
+        # pace calls to stay under the key's requests-per-minute limit (GEMINI_MIN_INTERVAL_S)
+        self.min_interval_s = (min_interval_s if min_interval_s is not None
+                               else float(os.environ.get("GEMINI_MIN_INTERVAL_S", "0") or 0))
         self._last_call = 0.0
 
     def complete(self, prompt: str, system: str | None = None,
@@ -112,6 +131,12 @@ class GeminiClient:
                 "maxOutputTokens": max_output_tokens,
             },
         }
+        seed = os.environ.get("GEMINI_SEED", "").strip()
+        if seed:
+            body["generationConfig"]["seed"] = int(seed)
+        thinking = thinking_config()
+        if thinking:
+            body["generationConfig"]["thinkingConfig"] = thinking
         if system:
             body["systemInstruction"] = {"parts": [{"text": system}]}
         if json_mode:
@@ -145,20 +170,32 @@ class GeminiClient:
                 return LLMResponse(
                     text=text,
                     input_tokens=usage.get("promptTokenCount", 0),
-                    output_tokens=usage.get("candidatesTokenCount", 0),
+                    # Thinking tokens are billed as output, so they are counted
+                    # as output here; otherwise reported cost would be too low.
+                    output_tokens=(usage.get("candidatesTokenCount", 0)
+                                   + usage.get("thoughtsTokenCount", 0)),
                     latency_s=time.time() - t0,
                     raw=payload,
                 )
             except urllib.error.HTTPError as e:
                 last_err = e
                 if e.code in (429, 500, 502, 503, 504):
-                    time.sleep(min(2 ** attempt + random.random(), 30))
+                    # rate limit / transient: wait as long as the server asks, else back off up to 60 s
+                    ra = e.headers.get("Retry-After") if e.headers else None
+                    wait = float(ra) if ra and ra.replace(".", "", 1).isdigit() else min(5 * 2 ** attempt, 60)
+                    time.sleep(wait + random.random())
                     continue
                 raise LLMError(f"Gemini HTTP {e.code}: {e.read()[:500]!r}") from e
             except (urllib.error.URLError, TimeoutError) as e:
                 last_err = e
                 time.sleep(min(2 ** attempt + random.random(), 30))
-        raise LLMError(f"Gemini failed after {self.max_retries} attempts: {last_err}")
+        detail = ""
+        if isinstance(last_err, urllib.error.HTTPError):
+            try:
+                detail = " | " + last_err.read().decode("utf-8", "replace")[:400].replace("\n", " ")
+            except Exception:  # noqa: BLE001
+                pass
+        raise LLMError(f"Gemini failed after {self.max_retries} attempts: {last_err}{detail}")
 
 
 class MockLLM:
@@ -187,6 +224,10 @@ def build_client(backend: str | None = None, **kw):
         return GeminiClient(**{k: v for k, v in kw.items()
                                if k in allowed and v is not None})
     if backend == "mock":
-        from .mock_policy import default_handler
-        return MockLLM(kw.get("handler") or default_handler)
+        # Offline tests only, and the caller must supply the handler. The Round 1 rule-based
+        # handler (src/llm/mock_policy.py) pattern-matches question text, so it is never
+        # imported from here: the answering path must not reach it (rule 4).
+        if not kw.get("handler"):
+            raise LLMError("mock backend needs an explicit handler (tests only)")
+        return MockLLM(kw["handler"])
     raise LLMError(f"unknown LLM backend {backend!r}")
