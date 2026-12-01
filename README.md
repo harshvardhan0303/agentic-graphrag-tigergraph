@@ -7,6 +7,46 @@ saying honestly when the corpus does not contain an answer (`not_in_corpus`) or 
 > Round 1 (RAG vs GraphRAG vs agentic GraphRAG on the first corpus) is documented in
 > [`docs/ROUND1_README.md`](docs/ROUND1_README.md). Round 2 code lives in `src/v2/`, `gsql/v2/`, `build.sh`, `run.sh`.
 
+## Visual guide (no code needed)
+
+**Full interactive report:** [`docs/round2/report.html`](docs/round2/report.html) — open it in a browser (or via GitHub Pages:
+<https://harshvardhan0303.github.io/agentic-graphrag-tigergraph/docs/round2/report.html>). It shows every public
+question with our answer, the published answer and the complete step-by-step trace. All figures below are generated
+from the submitted result files by `scripts/make_report.py`; nothing is drawn by hand.
+
+**1. The big picture.** The documents are turned into a graph once (`build.sh`). For every question, an agent asks the
+graph one precise question at a time, reads the answer, and decides what to ask next — then writes a cited answer and
+a record of every step.
+
+![How it works](docs/round2/architecture.svg)
+
+**2. What the graph contains.** Facts that questions compare (medals, nation counts, film budgets, terms in office,
+source reliability and publication times) are stored as typed values, so TigerGraph does the counting and comparing.
+
+![Graph schema](docs/round2/graph_schema.svg)
+
+**3. How the agent decides.** One step at a time: pick a tool, query TigerGraph, look at the result, repeat or answer.
+Built-in rules make it honest: it must search before answering, and if nothing is found it says `not_in_corpus`
+instead of guessing.
+
+![Agent loop](docs/round2/agent_loop.svg)
+
+**4. Two real runs.** A simple question answered with one graph query, and a question where sources disagree
+(a draft venue plan vs the signed final assignment) — the agent pulls the source records, weighs them, and explains.
+
+![Simple run](docs/round2/example_trace_simple.svg)
+
+![Conflict run](docs/round2/example_trace_conflict.svg)
+
+**5. Results.** Accuracy on the public questions and on 22 extra questions the system was never tuned on (the
+over-fitting check), how often it said `answered` / `partial` / `not_in_corpus`, and what it costs.
+
+![Accuracy](docs/round2/accuracy.svg)
+
+![Status](docs/round2/status.svg)
+
+![Efficiency](docs/round2/efficiency.svg)
+
 ## Quick start
 
 ```bash
@@ -118,11 +158,13 @@ in `output_tokens`).
 5. **Live reproduction** — deterministic tools, temperature 0, fixed seed, pinned model.
 
 ## Results (same code and settings for both runs)
-| Set | Questions | Accuracy | Tokens/question | Latency p50 / p95 | Cost |
-|---|---|---|---|---|---|
-| Public | 50 | 85.2 % (scripts/score.py) | see `out/metrics.json` | see `out/metrics.json` | see `out/metrics.json` |
-| Hidden | 50 | scored by organizers | | | |
-| Held-out generalisation set (ours) | 22 | 97.3 % | | | |
+| Set | Questions | Accuracy | Tokens / question | Latency p50 / p95 | LLM calls / TG queries per q | Cost (whole run) |
+|---|---|---|---|---|---|---|
+| Public | 50 | **85.2 %** (scripts/score.py) | 13,771 | 7.4 s / 19.1 s | 5.36 / 3.3 | $0.32 |
+| Hidden | 50 | scored by organizers | 20,376 | 9.2 s / 25.7 s | 6.5 / 4.04 | $0.45 |
+| Held-out generalisation set (ours) | 22 | **97.3 %** | | | | |
+
+Every one of the 100 submitted answers contains at least one TigerGraph query (`answers_with_tigergraph_step`: 50 + 50).
 
 **Generalisation check.** `eval/dev_questions.jsonl` (made by `scripts/make_dev_questions.py`) holds 22 new
 questions about entities that appear in **no** public question, with expected answers **computed from the
@@ -136,5 +178,5 @@ code and settings (`run.py --retry-errors`), and its new TigerGraph calls are in
 ## Repository map (Round 2)
 `build.sh`, `run.sh` · `src/v2/` (parse, build, tg, tools, prompts, agent, run) · `src/graph/querylog.py` ·
 `src/llm/client.py` · `gsql/v2/` (schema, queries) · `scripts/` (metrics, score, check_submission,
-make_dev_questions, preflight, smoke_queries, transport_probe, profile_resources) · `eval/` · `tests/` ·
+make_dev_questions, make_report, preflight, smoke_queries, transport_probe, profile_resources) · `docs/round2/` (figures + report.html) · `eval/` · `tests/` ·
 `out/` (answers, query logs, metrics, graph counts).
