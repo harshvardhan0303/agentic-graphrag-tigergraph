@@ -41,7 +41,7 @@ _GENERIC_EVENT_WORDS = {"men", "women", "mixed", "open", "the", "of", "and", "m"
 
 
 def like(words: Any) -> str:
-    """'women's 10m air rifle' -> '% women s 10 m air rifle %' ; empty -> '%' (no filter)."""
+    """free words -> normalised, space-padded LIKE pattern ('% w1 w2 %'); empty -> '%' (no filter)."""
     k = norm(" ".join(words) if isinstance(words, list) else str(words or ""))
     return f"% {k} %" if k else "%"
 
@@ -103,8 +103,12 @@ class Toolbox:
         try:
             out, rec = self.lc.installed(name, params)
         except Exception:
+            self.all_calls.extend(getattr(self.lc, "retried", []))
+            self.lc.retried = []
             self.all_calls.append(self.lc.last_record)    # failed call is in the log -> also in the trace
             raise
+        self.all_calls.extend(getattr(self.lc, "retried", []))   # transient failures that were retried
+        self.lc.retried = []
         calls.append(rec)
         self.all_calls.append(rec)                        # survives an exception later in the tool
         return out
@@ -128,7 +132,7 @@ class Toolbox:
         A = self._add
         A("find_events", "Olympic events by sport, Games year, season and words of the event name. Returns EVERY matching "
           "event (up to 200) with ids, years, nation/competitor counts, and the computed events with the most/fewest nations "
-          "and competitors. Use few words (e.g. 'women 10 metre air rifle'); empty event_words = all events of that sport/Games.",
+          "and competitors. Use few words from the event name; empty event_words = all events of that sport/Games.",
           {"sport": "sport name or ''", "year": "Games year or 0", "season": "Summer|Winter|''", "event_words": "words of the event name or ''"},
           self.find_events)
         A("event_details", "Full record of up to 12 events: venue, date, competitors, nations, win value, every medallist "
@@ -138,23 +142,23 @@ class Toolbox:
           {"sport": "sport name", "year": "Games year", "season": "Summer|Winter|''", "medal": "gold|silver|bronze|''"},
           self.medal_table)
         A("event_series", "The same event at every Games in the corpus (from one event id): year, nations, competitors, "
-          "gold medallist; with the editions with most and fewest nations.", {"event_id": "an event id from find_events"},
+          "gold medallist; plus the computed largest and smallest nation counts.", {"event_id": "an event id from find_events"},
           self.event_series)
         A("find_athletes", "Athletes whose name contains the given words, with their number of recorded medals.",
           {"name": "athlete name or part of it"}, self.find_athletes)
         A("athlete_record", "Every medal and recorded placing of up to 5 athletes across all event documents.",
           {"athlete_ids": "list of athlete ids from find_athletes"}, self.athlete_record)
-        A("repeat_winners", "Athletes who won the same event (same sport, same event name) at min_times or more Games.",
+        A("repeat_winners", "Athletes holding a given medal in one event series (same sport, same event) at min_times or more editions.",
           {"sport": "sport name or '' for all", "medal": "gold|silver|bronze", "min_times": "integer, usually 2"},
           self.repeat_winners)
-        A("adjacent_games", "The Games immediately before and after a given year (same season), among Games in the corpus.",
+        A("adjacent_games", "The Games immediately before and after a given year (same season), among the Games present in the graph.",
           {"year": "a Games year", "season": "Summer|Winter"}, self.adjacent_games)
         A("films", "Films by director or cast member and/or title words, optionally within a release-year range; returns "
-          "year, budget, box-office gross and gross/budget ratio (same currency).",
+          "year, budget, gross and gross/budget ratio (same currency).",
           {"person": "person name or ''", "role": "director|cast|any", "title_words": "title words or ''",
            "year_from": "int or 0", "year_to": "int or 0"}, self.films)
         A("offices", "Terms in office (office name, dates, predecessor, successor) by office-holder name and/or office words.",
-          {"person": "office-holder name or ''", "office_words": "words of the office, e.g. 'governor of maine', or ''"},
+          {"person": "office-holder name or ''", "office_words": "words of the office title, or ''"},
           self.offices)
         A("sources", "LA 2028 source records (scoreboards, jury decisions, schedules, news, blogs, emails) about given "
           "events/athletes or containing given words: source, authority tier, publication time (UTC), text.",
@@ -347,7 +351,7 @@ class Toolbox:
             ratio_txt = f"{ratio:.2f}" if isinstance(ratio, (int, float)) and ratio > 0 else "n/a (missing or different currencies)"
             lines.append(f"{r['id']}: {r['title']} ({r['year']}) director(s)={', '.join(sorted(r.get('directors') or [])) or '?'} "
                          f"budget={r['budget_raw'] or 'not recorded'} gross={r['gross_raw'] or 'not recorded'} gross/budget={ratio_txt}")
-        return ToolResult(f"{len(rows)} film(s) with their own article:\n" + "\n".join(lines) if rows else
+        return ToolResult(f"{len(rows)} film(s) that have a document in the corpus:\n" + "\n".join(lines) if rows else
                           "no film with its own article matched", [r["id"] for r in rows[:40]], calls)
 
     def offices(self, person="", office_words=""):

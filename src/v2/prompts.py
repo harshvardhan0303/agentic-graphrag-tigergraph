@@ -32,8 +32,10 @@ and the results gathered so far. Choose exactly ONE next action:
   cannot help).
 Rules: prefer the tool that computes the answer in the graph (medal_table, event_series,
 repeat_winners, athlete_record, films, offices) over reading text. Use search_text / read_document
-for "why"/"how" questions and for facts mentioned only inside another article. For LA 2028 conflicts,
-call sources (with the event ids and/or words) and also read the event's own record. Never repeat a
+for "why"/"how" questions and for facts mentioned only inside another article (read the document that
+the search points to). For any question about an LA 2028 event, consult BOTH the source records (sources,
+with the event ids and/or key words) AND the event's own record (event_details or read_document) before
+answering: they can disagree, and the answer must say which one holds and why. Never repeat a
 call with the same arguments. If a search finds nothing, try other words once, then stop.
 Return STRICT JSON: {"reason": "<one short sentence>", "action": "<tool name or answer>", "args": {...}}"""
 
@@ -51,6 +53,8 @@ include the identifying facts the results give for it (e.g. for an event: its na
 and nation; for a film: title and year; for a person's medal: year, event, medal). Copy names,
 numbers and event names exactly as the results show them. Use a JSON object or list when the answer
 has several parts or items; otherwise a short string or number.
+For "why"/"how"/"explain" questions the answer itself must state the specific facts the documents give
+(who, what changed, exact times, numbers, the stated reason), not a summary.
 explanation: 1-3 sentences: which tools/records established it, and (for conflicting sources) which
 record won and why the others differ (provisional, outdated, unverified, different population).
 citations: the doc ids from the results that directly support the answer (not every doc you saw).

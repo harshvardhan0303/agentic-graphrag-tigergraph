@@ -72,6 +72,7 @@ class LoggedConnection:
         self.conn = conn
         self.log = log
         self.last_record: dict | None = None
+        self.retried: list[dict] = []
 
     def _call(self, kind: str, query: str, params: dict[str, Any], fn):
         ts, ts_ms = _now()
@@ -102,8 +103,18 @@ class LoggedConnection:
         from ..v2.tg import safe_params
         params = safe_params(params or {})
         # GET only (usePost=False): see src/v2/tg.run_query for why.
-        return self._call("installed_query", name, params,
-                          lambda: self.conn.runInstalledQuery(name, params=params, usePost=False))
+        import time as _t
+        for attempt in range(3):
+            try:
+                return self._call("installed_query", name, params,
+                                  lambda: self.conn.runInstalledQuery(name, params=params, usePost=False))
+            except Exception as e:  # noqa: BLE001
+                transient = any(k in f"{type(e).__name__} {e}" for k in
+                                ("RemoteDisconnected", "ConnectionError", "Connection reset", "timed out", "502", "503", "504"))
+                if not transient or attempt == 2:
+                    raise
+                self.retried.append(self.last_record)   # failed attempt: in the query log AND (via the toolbox) the trace
+                _t.sleep(3 * (attempt + 1))
 
     def gsql(self, text: str):
         return self._call("gsql", text, {}, lambda: self.conn.gsql(text))

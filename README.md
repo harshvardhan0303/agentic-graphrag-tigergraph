@@ -46,17 +46,48 @@ over-fitting check), how often it said `answered` / `partial` / `not_in_corpus`,
 
 ![Efficiency](docs/round2/efficiency.svg)
 
-## Quick start
+## Setup from a fresh clone
 
+**You need**
+- **Python 3.10+** and **Git**. On Windows, run every command in **Git Bash** (comes with Git for Windows), not PowerShell.
+- A **TigerGraph Savanna** workspace (Read/Write) at <https://tgcloud.io> and a **database secret**: open the workspace's
+  GSQL editor and run `CREATE SECRET` (a Savanna *API key* does not work for data access). No graph needs to exist —
+  `build.sh` creates it.
+- A **Google Gemini API key** (<https://aistudio.google.com/apikey>). A paid key is recommended: a full 50-question run
+  makes ~270 model calls (about US$0.30–0.45 at current prices); free keys hit their daily limit.
+- The organizers' files from `hackathon-resources-round2` (`corpus.jsonl`, `questions_public.jsonl`,
+  `questions_hidden.jsonl`). They are not stored in this repo; put them anywhere and pass their paths.
+
+**Steps**
 ```bash
-cp .env.example .env            # fill in TG_HOST, TG_SECRET (from CREATE SECRET), GEMINI_API_KEY
-./build.sh corpus.jsonl         # parse -> create graph -> load -> install 15 queries -> verify counts
-./run.sh questions_public.jsonl answers_public.jsonl
-./run.sh questions_hidden.jsonl answers_hidden.jsonl
+git clone https://github.com/harshvardhan0303/agentic-graphrag-tigergraph.git
+cd agentic-graphrag-tigergraph
+cp .env.example .env       # then edit .env: TG_HOST (workspace URL), TG_SECRET, GEMINI_API_KEY
+                           # (GEMINI_MIN_INTERVAL_S=0 for a paid key, 4 for a free key)
+
+./build.sh /path/to/corpus.jsonl
+./run.sh /path/to/questions_public.jsonl answers_public.jsonl
+./run.sh /path/to/questions_hidden.jsonl answers_hidden.jsonl
 ```
 
-Windows: run in **Git Bash**. `build.sh` creates `.venv` and installs `requirements.lock` (full `pip freeze`;
-direct pins in `requirements.txt`: `pyTigerGraph==2.0.5`). Every key the code reads is listed in `.env.example`.
+**What each step does and what you should see**
+| Step | Time | What happens | Success looks like |
+|---|---|---|---|
+| `./build.sh corpus.jsonl` | ~15–20 min | creates `.venv`, installs `requirements.lock`, parses the corpus, **drops and recreates** the graph `TG_GRAPH`, loads 98,610 vertices / 120,749 edges, installs 15 GSQL queries (≈4 min, the bar may look stuck), compares TigerGraph's counts with the parser's | last lines: `matches parser: True` and `build OK`; `out/graph_counts.json` written |
+| `./run.sh questions.jsonl answers.jsonl` | ~10–20 s per question | answers every question in order, one line printed per question | `answers.jsonl` (one JSON line per question), `out/tg_query_log_<answers>.jsonl`, `out/run_meta_<answers>.json` |
+
+If the Savanna workspace was suspended, the first call prints `workspace not ready … retry` and waits until it is up.
+`build.sh` replaces the graph named in `TG_GRAPH`; do not run it during a judging call (the graph is already loaded).
+
+**Check the outputs (optional)**
+```bash
+source .venv/Scripts/activate        # Windows Git Bash  (Linux/macOS: source .venv/bin/activate)
+python scripts/metrics.py --public answers_public.jsonl --hidden answers_hidden.jsonl --gold /path/to/questions_public.jsonl --out metrics.json
+python scripts/check_submission.py --answers answers_public.jsonl answers_hidden.jsonl   # every README rule: PASS / FAIL
+python scripts/score.py --gold /path/to/questions_public.jsonl --answers answers_public.jsonl
+python scripts/compare_runs.py --submitted out/answers_hidden.jsonl --rerun answers_hidden.jsonl   # reproducibility
+python scripts/make_report.py --gold /path/to/questions_public.jsonl                              # figures + report.html
+```
 
 ## Architecture
 
@@ -159,20 +190,19 @@ in `output_tokens`).
 ## Results (same code and settings for both runs)
 | Set | Questions | Accuracy | Tokens / question | Latency p50 / p95 | LLM calls / TG queries per q | Cost (whole run) |
 |---|---|---|---|---|---|---|
-| Public | 50 | **85.2 %** (scripts/score.py) | 13,771 | 7.4 s / 19.1 s | 5.36 / 3.3 | $0.32 |
-| Hidden | 50 | scored by organizers | 20,376 | 9.2 s / 25.7 s | 6.5 / 4.04 | $0.45 |
-| Held-out generalisation set (ours) | 22 | **97.3 %** | | | | |
+| Public | 50 | **84.9 %** (scripts/score.py) | 18,632 | 8.0 s / 22.1 s | 6.5 / 3.78 | $0.44 |
+| Hidden | 50 | scored by organizers | 22,286 | 10.6 s / 20.7 s | 7.0 / 4.58 | $0.52 |
+| Held-out generalisation set (ours) | 22 | **98.2 %** | | | | |
 
 Every one of the 100 submitted answers contains at least one TigerGraph query (`answers_with_tigergraph_step`: 50 + 50).
 
 **Generalisation check.** `eval/dev_questions.jsonl` (made by `scripts/make_dev_questions.py`) holds 22 new
 questions about entities that appear in **no** public question, with expected answers **computed from the
-corpus by code**. Scoring the same system on both sets measures over-fitting: held-out 97.3 % vs public 85.2 %.
+corpus by code**. Scoring the same system on both sets measures over-fitting: held-out 98.2 % vs public 84.9 %.
 The hidden questions were never read by anyone on the team; only `run.sh` reads them.
 
 **Transparency notes.** Public accuracy is our own deterministic measurement (method in `metrics.json`).
-One hidden question (`r2-003`) hit a network disconnect during the run; it was re-answered with the identical
-code and settings (`run.py --retry-errors`), and its new TigerGraph calls are in the same query log.
+Both answer files come from one uninterrupted run each of the final code; no answer was re-run or edited.
 
 ## Repository map (Round 2)
 `build.sh`, `run.sh` · `src/v2/` (parse, build, tg, tools, prompts, agent, run) · `src/graph/querylog.py` ·

@@ -92,7 +92,7 @@ def split_people(v: str | None) -> list[str]:
 
 def office_label(f: dict[str, str], n: str) -> str:
     """The office a numbered infobox term refers to. Wikipedia officeholder boxes name it
-    in different keys: officeN, orderN ('72nd Governor of Maine'), jr/srN + stateN
+    in different keys: officeN, orderN ('<ordinal> <office title>'), jr/srN + stateN
     ('United States Senator' + 'Maine'), state_houseN / state_senateN (+ districtN)."""
     if f.get(f"office{n}"):
         return f[f"office{n}"]
@@ -111,7 +111,7 @@ def office_label(f: dict[str, str], n: str) -> str:
 
 
 def office_key(label: str) -> str:
-    """'72nd Governor of Maine' -> 'governor of maine' (ordinal dropped) for matching across people."""
+    """'<ordinal> <office title>' -> '<office title>' normalised (ordinal dropped) for matching across people."""
     return norm(re.sub(r"^\s*\d+(st|nd|rd|th)\s+", "", label or ""))
 
 
@@ -121,7 +121,7 @@ def pad(s: str) -> str:
 
 
 # Words that some editions add to an event's name without changing the event:
-# "Women's judo 78 kg category" (2012) is the same event as "Women's 78 kg" (2016).
+# e.g. "<gender> <sport> <class> category" in one edition is the same event as "<gender> <class>" in another.
 _SERIES_FILLER = {"category", "event", "competition", "contest", "tournament"}
 
 

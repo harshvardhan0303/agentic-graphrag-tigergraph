@@ -20,6 +20,7 @@ import time
 from collections import defaultdict
 from typing import Any, Callable
 
+import http.client
 import urllib.error
 import urllib.request
 
@@ -186,7 +187,8 @@ class GeminiClient:
                     time.sleep(wait + random.random())
                     continue
                 raise LLMError(f"Gemini HTTP {e.code}: {e.read()[:500]!r}") from e
-            except (urllib.error.URLError, TimeoutError) as e:
+            except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
+                # includes RemoteDisconnected / connection resets: transient network drops are retried
                 last_err = e
                 time.sleep(min(2 ** attempt + random.random(), 30))
         detail = ""

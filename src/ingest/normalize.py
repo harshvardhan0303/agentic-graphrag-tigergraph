@@ -5,7 +5,7 @@ if you skip it, so they are documented and unit-tested (see tests/test_normalize
 
 1. ``event: Men's 68kg`` -- some infoboxes omit the space between a number and
    its unit, so ``68kg`` must normalise the same way as ``68 kg``.
-2. ``Men's +80 kg`` vs ``Men's 80 kg`` -- these are *different* events. Naive
+2. ``+X kg`` vs ``X kg`` (open class vs weight class) are *different* events. Naive
    punctuation stripping merges them, which silently returns the wrong medalist.
 3. Unicode: the corpus uses en-dashes in titles and accented medalist names.
 """
@@ -33,7 +33,7 @@ def norm(s: str | None) -> str:
 
     >>> norm("Men's 68kg") == norm("Men's 68 kg")
     True
-    >>> norm("Men's +80 kg") == norm("Men's 80 kg")
+    >>> norm("+91 kg") == norm("91 kg")
     False
     """
     if not s:

@@ -1,9 +1,9 @@
 {
-  "run_id": "20261201T145958Z-answers_hidden",
+  "run_id": "20261202T011537Z-answers_hidden",
   "questions_file": "../../round2/01-resources/questions_hidden.jsonl",
   "answers_file": "out\\answers_hidden.jsonl",
   "query_log": "out\\tg_query_log_answers_hidden.jsonl",
-  "started_utc": "2026-12-01T15:01:06+00:00",
+  "started_utc": "2026-12-02T01:16:43+00:00",
   "model": "gemini-3.5-flash-lite",
   "thinking_level": "low",
   "seed": "20261130",
@@ -11,7 +11,6 @@
   "max_tool_steps": 8,
   "tg_graph": "GraphRAG_R2",
   "python": "3.10.5",
-  "retry_errors_kept": 49,
-  "finished_utc": "2026-12-01T15:01:16+00:00",
-  "total_run_time_s": 10.2
+  "finished_utc": "2026-12-02T01:26:20+00:00",
+  "total_run_time_s": 577.4
 }

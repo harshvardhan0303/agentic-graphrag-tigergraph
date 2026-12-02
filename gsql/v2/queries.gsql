@@ -1,7 +1,7 @@
 // Round 2 installed queries: the ONLY way the agent reads the graph while answering.
 // Classic GSQL syntax (no SYNTAX v2). Every query is a general capability; none names a
 // question, an entity or a year. String filters arrive as LIKE patterns on normalised,
-// space-padded keys built by the tool layer ('% men s 100 metres %').
+// space-padded keys built by the tool layer ('% word1 word2 %').
 USE GRAPH $GRAPH
 
 // 1. Find events by sport / Games / name words
@@ -50,7 +50,7 @@ CREATE OR REPLACE QUERY q_medal_table(STRING sport_key, INT year, STRING season,
         @@events_scanned AS events_scanned;
 }
 
-// 4. One event across every Games in the corpus (same series_key: name without sport word / filler)
+// 4. One event series across all editions in the graph (same series_key: name without sport word / filler)
 CREATE OR REPLACE QUERY q_event_series(STRING sport_key, STRING series_key, STRING season) FOR GRAPH $GRAPH {
   SetAccum<STRING> @gold;
   SetAccum<STRING> @gold_noc;
@@ -89,7 +89,7 @@ CREATE OR REPLACE QUERY q_athlete_record(SET<STRING> ids) FOR GRAPH $GRAPH {
   PRINT A[A.id, A.name, A.@medals, A.@placings] AS athletes;
 }
 
-// 7. Athletes who won the same event (same sport, same series_key) at min_times or more Games
+// 7. Athletes holding the given medal in one event series (same sport + series_key) at min_times or more editions
 CREATE OR REPLACE QUERY q_repeat_winners(STRING sport_key, STRING medal, INT min_times) FOR GRAPH $GRAPH {
   MapAccum<STRING, SetAccum<INT>> @@years;
   MapAccum<STRING, SetAccum<STRING>> @@docs;
@@ -114,7 +114,7 @@ CREATE OR REPLACE QUERY q_repeat_winners(STRING sport_key, STRING medal, INT min
   PRINT @@rep_years AS years, @@rep_docs AS docs, @@rep_label AS labels;
 }
 
-// 8. The Games immediately before / after a year, among the Games in the corpus
+// 8. The Games immediately before / after a year, among the Games present in the graph
 CREATE OR REPLACE QUERY q_adjacent_games(INT year, STRING season) FOR GRAPH $GRAPH {
   MaxAccum<INT> @@previous_year;
   MinAccum<INT> @@next_year;

@@ -66,16 +66,17 @@ class Agent:
 
         catalog = tb.catalog()
         forced = 0
-        for i in range(self.max_tool_steps + 3):
+        broadened = False
+        for i in range(self.max_tool_steps + 4):
             prompt = (f"QUESTION: {question}\n\nTOOLS:\n{catalog}\n\nRESULTS SO FAR:\n"
                       f"{self._render(evidence)}\n\nChoose the next action.")
-            resp, st = llm_step("plan" if i == 0 else "decide", prompt, prompts.DECIDE_SYSTEM, 2048)
+            resp, st = llm_step("plan" if i == 0 else "decide", prompt, prompts.DECIDE_SYSTEM, 4096)
             d = _json(resp)
             if "action" not in d:
                 # Unparseable / cut-off reply. Never treat it as "answer": record it and ask once more.
                 st["note"] = "reply was not valid JSON; asked again"
                 add(st)
-                resp, st = llm_step("decide", prompt + "\n\nReturn ONLY the JSON object.", prompts.DECIDE_SYSTEM, 2048)
+                resp, st = llm_step("decide", prompt + "\n\nReturn ONLY the JSON object.", prompts.DECIDE_SYSTEM, 4096)
                 d = _json(resp)
             action, args = str(d.get("action", "answer")), d.get("args") or {}
             st.update({"decision": action, "args": args if action != "answer" else {}, "reason": str(d.get("reason", ""))[:300]})
@@ -91,6 +92,16 @@ class Agent:
                 action = "search_text"
                 args = {"words": fallback_words(question)}
                 trace[-1]["note"] = "model would not call a tool; system ran a keyword search"
+            if action == "answer" and not broadened and not seen_docs and tb.all_calls and i < self.max_tool_steps:
+                # Nothing found yet: before concluding not_in_corpus, look once from a different angle
+                # (absence in one index is not absence in the corpus). Never fires once evidence exists,
+                # so easy questions pay nothing extra.
+                broadened = True
+                tried = sorted({e["tool"] for e in evidence if e["tool"] != "(system)"})
+                evidence.append({"tool": "(system)", "args": {}, "summary": f"Nothing has been found yet (tried: {', '.join(tried)}). "
+                                 "Before concluding that the corpus does not contain it, try one DIFFERENT tool or different "
+                                 "words once (e.g. search_text with the key names, infobox_fields, sources, find_athletes)."})
+                continue
             if action == "answer" or i == self.max_tool_steps:
                 break
             sig = action + json.dumps(args, sort_keys=True, ensure_ascii=False)
