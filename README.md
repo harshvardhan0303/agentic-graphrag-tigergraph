@@ -7,7 +7,7 @@ saying honestly when the corpus does not contain an answer (`not_in_corpus`) or 
 > Round 1 (RAG vs GraphRAG vs agentic GraphRAG on the first corpus) is documented in
 > [`docs/ROUND1_README.md`](docs/ROUND1_README.md). Round 2 code lives in `src/v2/`, `gsql/v2/`, `build.sh`, `run.sh`.
 
-## Visual guide (no code needed)
+## Visual guide
 
 **Full interactive report:** [`docs/round2/report.html`](docs/round2/report.html) — open it in a browser (or via GitHub Pages:
 <https://harshvardhan0303.github.io/agentic-graphrag-tigergraph/docs/round2/report.html>). It shows every public
