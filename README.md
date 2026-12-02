@@ -23,6 +23,9 @@ a record of every step.
 **2. What the graph contains.** Facts that questions compare (medals, nation counts, film budgets, terms in office,
 source reliability and publication times) are stored as typed values, so TigerGraph does the counting and comparing.
 
+Screenshot of TigerGraph Savanna Design Schema -
+<img width="1917" height="970" alt="image" src="https://github.com/user-attachments/assets/2449e5bf-b804-4046-bc65-2806b41976cf" />
+
 ![Graph schema](docs/round2/graph_schema.svg)
 
 **3. How the agent decides.** One step at a time: pick a tool, query TigerGraph, look at the result, repeat or answer.
@@ -36,14 +39,10 @@ instead of guessing.
 
 ![Simple run](docs/round2/example_trace_simple.svg)
 
-![Conflict run](docs/round2/example_trace_conflict.svg)
-
 **5. Results.** Accuracy on the public questions and on 22 extra questions the system was never tuned on (the
 over-fitting check), how often it said `answered` / `partial` / `not_in_corpus`, and what it costs.
 
 ![Accuracy](docs/round2/accuracy.svg)
-
-![Status](docs/round2/status.svg)
 
 ![Efficiency](docs/round2/efficiency.svg)
 
