@@ -14,6 +14,11 @@ saying honestly when the corpus does not contain an answer (`not_in_corpus`) or 
 question with our answer, the published answer and the complete step-by-step trace. All figures below are generated
 from the submitted result files by `scripts/make_report.py`; nothing is drawn by hand.
 
+**Local demo app:** `python scripts/demo_server.py` opens a page on your own machine with three tabs: the report,
+**Run** (upload or type questions and run the system live, each run saved as a version) and **Compare** (any two
+versions side by side: same answers? same TigerGraph queries? accuracy, tokens, latency, cost). See
+[Local demo app](#local-demo-app-live-judging-and-reproducibility).
+
 **1. The big picture.** The documents are turned into a graph once (`build.sh`). For every question, an agent asks the
 graph one precise question at a time, reads the answer, and decides what to ask next — then writes a cited answer and
 a record of every step.
@@ -88,6 +93,28 @@ python scripts/score.py --gold /path/to/questions_public.jsonl --answers answers
 python scripts/compare_runs.py --submitted out/answers_hidden.jsonl --rerun answers_hidden.jsonl   # reproducibility
 python scripts/make_report.py --gold /path/to/questions_public.jsonl                              # figures + report.html
 ```
+
+## Local demo app (live judging and reproducibility)
+
+A small local web app to run questions and compare runs. It runs on the machine that holds `.env`, listens on
+`127.0.0.1` only, and never exposes the keys. It is a diagnostic tool, not part of `build.sh` / `run.sh`.
+
+```bash
+source .venv/Scripts/activate        # Windows Git Bash  (Linux/macOS: source .venv/bin/activate)
+python scripts/demo_server.py         # opens http://127.0.0.1:8000
+```
+
+- **Report**: the published report (`docs/round2/report.html`), unchanged.
+- **Run**: upload a questions `.jsonl` (all, chosen qids or the first N) or type new questions, press **Run**. The app
+  starts exactly the `run.sh` command (`python -m src.v2.run`, same `.env` and settings; it reads only `qid` and `question`)
+  and saves the result as a new **version** with its own query log in `out/demo_runs/` (git-ignored; the submitted
+  files are never touched). **Version 1** is the submitted run (public + hidden). Each version shows the `metrics.json`
+  numbers, the `check_submission.py` format checks (including trace ↔ query log), and every answer with its full trace.
+  If the uploaded questions contain published answers, they are stored apart and only `scripts/score.py` uses them,
+  after the run, to show accuracy. Versions can be renamed or deleted; **Reset** deletes every run except Version 1.
+- **Compare**: any two versions, matched by `qid`: identical status / answer / citations, same TigerGraph query
+  sequence (names, parameters, rows), then accuracy, citation precision/recall, tokens, latency, LLM calls, TigerGraph
+  queries and cost side by side, and each question side by side (same check as `scripts/compare_runs.py`).
 
 ## Architecture
 

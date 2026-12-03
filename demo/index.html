@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agentic GraphRAG on TigerGraph — local demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--navy:#1F2A44;--orange:#F28C28;--purple:#6C5CE7;--green:#2E9E5B;--red:#D64545;--grey:#8A94A6;--light:#F4F6FA;--line:#E3E7EF}
+*{box-sizing:border-box}
+body{font-family:Segoe UI,Helvetica,Arial,sans-serif;color:var(--navy);margin:0;line-height:1.45}
+nav.top{position:sticky;top:0;background:#fff;border-bottom:1px solid var(--line);display:flex;gap:4px;align-items:center;padding:10px 20px;z-index:5}
+nav.top .brand{font-weight:700;margin-right:16px}
+nav.top a{padding:6px 14px;border-radius:8px;text-decoration:none;color:var(--navy);font-weight:600}
+nav.top a.on{background:var(--navy);color:#fff}
+nav.top a:not(.on):hover{background:var(--light)}
+nav.top .live{margin-left:auto;font-size:13px;color:var(--grey)}
+main{max-width:1180px;margin:0 auto;padding:0 16px 60px}
+#tab-report iframe{width:100%;height:calc(100vh - 58px);border:0;display:block}
+h1{margin:18px 0 4px} h2{margin:24px 0 8px} h3{margin:14px 0 6px}
+.sub{color:var(--grey);margin:0 0 10px}
+.panel{background:var(--light);border-radius:12px;padding:14px 16px;margin:12px 0}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+label.f{display:flex;flex-direction:column;font-size:13px;gap:4px;color:var(--grey)}
+input[type=text],input[type=number],select,textarea{font:inherit;border:1px solid #CBD2DF;border-radius:8px;padding:6px 8px;color:var(--navy);background:#fff}
+textarea{width:100%;min-height:96px;font-family:Consolas,monospace;font-size:13px}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:7px 14px;cursor:pointer;background:var(--navy);color:#fff}
+button.go{background:var(--green)} button.sec{background:#fff;color:var(--navy);border:1px solid #CBD2DF} button.warn{background:var(--red)}
+button:disabled{opacity:.45;cursor:default}
+.seg{display:inline-flex;border:1px solid #CBD2DF;border-radius:8px;overflow:hidden;margin-bottom:10px}
+.seg button{border-radius:0;background:#fff;color:var(--navy)} .seg button.on{background:var(--navy);color:#fff}
+.cards{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.card{background:var(--light);border-radius:10px;padding:10px 14px;min-width:140px}
+.card b{font-size:21px;display:block}
+.card.good b{color:var(--green)} .card.bad b{color:var(--red)}
+.badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;color:#fff}
+.s-answered{background:var(--green)} .s-partial{background:var(--orange)} .s-not_in_corpus{background:var(--purple)} .s-other{background:var(--grey)}
+.ok{color:var(--green);font-weight:600} .no{color:var(--red);font-weight:600}
+.vlist{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.vitem{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.vitem.sel{border-color:var(--navy);box-shadow:0 0 0 1px var(--navy)}
+.vitem .nm{font-weight:600;flex:1;cursor:pointer}
+.vitem .meta{color:var(--grey);font-size:12.5px}
+.tag{font-size:11px;background:var(--light);border-radius:6px;padding:1px 6px;color:var(--grey);font-weight:600}
+.bar{display:flex;height:22px;border-radius:6px;overflow:hidden;margin:6px 0 2px;background:#E9EDF4}
+.bar div{color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;white-space:nowrap}
+.prog{height:12px;border-radius:6px;background:#E9EDF4;overflow:hidden;margin:8px 0}
+.prog div{height:100%;background:var(--green);transition:width .4s}
+details.q{border-bottom:1px solid var(--line);padding:7px 0}
+details.q summary{cursor:pointer;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+details.q summary .qt{flex:1;min-width:240px}
+.qid{font-family:Consolas,monospace;font-size:12.5px;color:var(--grey)}
+.small{font-size:12.5px;color:var(--grey)}
+pre{background:var(--light);border-radius:8px;padding:8px 10px;white-space:pre-wrap;word-break:break-word;font-size:12.5px;margin:6px 0}
+pre.console{background:#1F2A44;color:#E3E7EF;max-height:220px;overflow:auto}
+table{border-collapse:collapse;font-size:12.5px;width:100%}
+td,th{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+th{background:var(--light)}
+tr.tg td{background:#FFF3E6} tr.llm td{background:#F0EEFF}
+tr.diff td{background:#FDECEC} tr.same td{background:#EEF8F1}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+code{background:var(--light);padding:1px 4px;border-radius:4px;font-size:12px;word-break:break-word}
+.hide{display:none!important}
+.msg{margin-top:8px;font-size:13px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:760px){.two{grid-template-columns:1fr}}
+.legend span{display:inline-block;margin-right:12px;font-size:12.5px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<nav class="top">
+  <span class="brand">Agentic GraphRAG · TigerGraph</span>
+  <a href="#report" id="nav-report">Report</a>
+  <a href="#run" id="nav-run">Run</a>
+  <a href="#compare" id="nav-compare">Compare</a>
+  <span class="live" id="live"></span>
+</nav>
+
+<!-- ============================== REPORT ============================== -->
+<section id="tab-report"><iframe src="/docs/round2/report.html" title="Round 2 report"></iframe></section>
+
+<main>
+<!-- ============================== RUN ============================== -->
+<section id="tab-run" class="hide">
+  <h1>Run questions</h1>
+  <p class="sub">Runs on this laptop with the same command as <code>run.sh</code> (<code>python -m src.v2.run</code>, same <code>.env</code>, same settings) and saves the result as a new version.
+    Version 1 is the submitted run. Results go to <code>out/demo_runs/</code>; the submitted files are never touched.</p>
+
+  <div class="panel">
+    <div class="seg"><button id="src-file" class="on">Upload a questions file</button><button id="src-type">Type questions</button></div>
+    <div id="pane-file">
+      <div class="row">
+        <label class="f">Questions file (.jsonl with qid + question)<input type="file" id="f-q" accept=".jsonl,.json,.txt"></label>
+        <label class="f">Only these qids (optional)<input type="text" id="q-ids" placeholder="e.g. r2-001, r2-007" size="30"></label>
+        <label class="f">Only the first N (optional)<input type="number" id="q-first" min="1" style="width:90px"></label>
+      </div>
+      <div class="msg" id="q-msg"></div>
+    </div>
+    <div id="pane-type" class="hide">
+      <textarea id="q-text" placeholder="One question per line"></textarea>
+      <div class="row"><label class="f">qid prefix<input type="text" id="q-prefix" value="live-" size="10"></label></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="f">Version name<input type="text" id="run-name" placeholder="e.g. hidden re-run" size="26"></label>
+      <button class="go" id="run-go" disabled>Run</button>
+      <button class="warn hide" id="run-stop">Stop</button>
+      <span class="small" id="run-count"></span>
+    </div>
+    <div id="run-prog" class="hide">
+      <div class="prog"><div id="prog-bar" style="width:0"></div></div>
+      <div class="small" id="prog-txt"></div>
+      <pre class="console" id="prog-console"></pre>
+    </div>
+    <div class="msg" id="run-msg"></div>
+    <details style="margin-top:10px"><summary class="small">Or add an answers file made earlier by <code>./run.sh</code> as a version</summary>
+      <div class="row" style="margin-top:8px">
+        <label class="f">Answers file (.jsonl)<input type="file" id="f-imp" accept=".jsonl,.json,.txt"></label>
+        <label class="f">Version name<input type="text" id="imp-name" size="22"></label>
+        <button class="sec" id="imp-go" disabled>Add as version</button>
+      </div>
+    </details>
+  </div>
+
+  <div class="panel">
+    <div class="row" style="align-items:center"><h3 style="margin:0;flex:1">Versions</h3>
+      <button class="warn" id="v-reset">Reset (delete all runs except Version 1)</button></div>
+    <div class="vlist" id="vlist"></div>
+  </div>
+  <div id="view"></div>
+</section>
+
+<!-- ============================== COMPARE ============================== -->
+<section id="tab-compare" class="hide">
+  <h1>Compare two versions</h1>
+  <p class="sub">Questions are matched by <code>qid</code>; every number below uses only the questions both versions answered.
+    "Same TigerGraph query sequence" = same query names, parameters and rows returned, in the same order (as <code>scripts/compare_runs.py</code>).</p>
+  <div class="panel row">
+    <label class="f">Version A (reference)<select id="c-a"></select></label>
+    <label class="f">Version B<select id="c-b"></select></label>
+    <button id="c-swap" class="sec">Swap</button>
+    <button id="c-dl" class="sec">Download comparison (JSON)</button>
+  </div>
+  <div id="cview"></div>
+</section>
+</main>
+
+<script>
+"use strict";
+// ---------- constants (same as scripts/metrics.py) ----------
+const PRICE_IN = 0.30, PRICE_OUT = 2.50;
+const STATUSES = ["answered","partial","not_in_corpus"];
+const FIELDS = ["qid","status","answer","explanation","citations","input_tokens","output_tokens","latency_ms","trace"];
+const STEP_FIELDS = ["step","tool","tigergraph","ms"];
+
+// ---------- helpers ----------
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => Number(n).toLocaleString("en-US");
+const canon = v => JSON.stringify(sortKeys(v));
+function sortKeys(v){ if (Array.isArray(v)) return v.map(sortKeys);
+  if (v && typeof v==="object") return Object.keys(v).sort().reduce((o,k)=>(o[k]=sortKeys(v[k]),o),{}); return v; }
+function pct(vals,p){ const v=[...vals].sort((a,b)=>a-b); return v.length ? v[Math.max(0,Math.ceil(p/100*v.length)-1)] : 0; }
+function parseJSONL(text){ const rows=[], errors=[];
+  text.split(/\r?\n/).forEach((l,i)=>{ if(!l.trim()) return; try{ rows.push(JSON.parse(l)); }catch(e){ errors.push(`line ${i+1}: ${e.message}`); } });
+  return {rows, errors}; }
+const badge = s => `<span class="badge ${STATUSES.includes(s)?"s-"+s:"s-other"}">${esc(s)}</span>`;
+const tgSeq = a => (a.trace||[]).filter(s=>s.tigergraph).map(s=>[s.query, canon(s.params ?? {}), s.rows]);
+function words(x){ const t=(typeof x==="string"?x:canon(x)).toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g,"");
+  return new Set(t.split(/[^a-z0-9]+/).filter(w=>w.length>1)); }
+function jacc(A,B){ if(!A.size && !B.size) return 1; let i=0; A.forEach(x=>{ if(B.has(x)) i++; }); return i/(A.size+B.size-i); }
+async function api(path, body){
+  const r = await fetch(path, body===undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  const j = await r.json().catch(()=>({error:"bad reply"})); if (!r.ok) throw new Error(j.error || r.statusText); return j; }
+const readFile = f => new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>rej(r.error); r.readAsText(f); });
+function download(name, text, type="application/json"){ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); }
+
+// ---------- metrics (definitions identical to scripts/metrics.py) ----------
+function metrics(rows){
+  const n=rows.length||1, tin=rows.reduce((s,r)=>s+(r.input_tokens||0),0), tout=rows.reduce((s,r)=>s+(r.output_tokens||0),0);
+  const lat=rows.map(r=>r.latency_ms||0), st={}; rows.forEach(r=>st[r.status]=(st[r.status]||0)+1);
+  return { questions:rows.length, status:st, input_tokens_total:tin, output_tokens_total:tout,
+    tokens_per_question_avg:+((tin+tout)/n).toFixed(1),
+    latency_ms_avg:Math.round(lat.reduce((a,b)=>a+b,0)/n), latency_ms_p50:pct(lat,50), latency_ms_p95:pct(lat,95),
+    llm_calls_per_question_avg:+(rows.reduce((s,r)=>s+(r.trace||[]).filter(t=>"input_tokens" in t).length,0)/n).toFixed(2),
+    tigergraph_queries_per_question_avg:+(rows.reduce((s,r)=>s+(r.trace||[]).filter(t=>t.tigergraph).length,0)/n).toFixed(2),
+    trace_steps_per_question_avg:+(rows.reduce((s,r)=>s+(r.trace||[]).length,0)/n).toFixed(2),
+    answers_with_tigergraph_step:rows.filter(r=>(r.trace||[]).some(t=>t.tigergraph)).length,
+    total_run_time_s:+(lat.reduce((a,b)=>a+b,0)/1000).toFixed(1),
+    cost_usd_total:+(tin/1e6*PRICE_IN+tout/1e6*PRICE_OUT).toFixed(4) };
+}
+// accuracy etc. from the server-side scorer (scripts/score.py) — only for qids with an answer key
+function quality(rows, scores){
+  const s = rows.map(r=>scores[r.qid]).filter(Boolean);
+  if (!s.length) return null;
+  const cn=s.reduce((a,x)=>a+x.cite_hit,0), cd=s.reduce((a,x)=>a+x.cite_n,0), gd=s.reduce((a,x)=>a+x.gold_n,0);
+  return { n:s.length, accuracy:100*s.reduce((a,x)=>a+x.score,0)/s.length, status:100*s.filter(x=>x.status_ok).length/s.length,
+           cite_p: cd?100*cn/cd:0, cite_r: gd?100*cn/gd:0 };
+}
+function checks(d){
+  const rows=d.answers, out=[], add=(name,bad,na)=>out.push({name, ok:bad.length===0, bad, na});
+  add("every line has all README fields", rows.filter(r=>FIELDS.some(f=>!(f in r))).map(r=>r.qid ?? "?"));
+  add("status is answered | partial | not_in_corpus", rows.filter(r=>!STATUSES.includes(r.status)).map(r=>r.qid));
+  add("explanation filled in", rows.filter(r=>!String(r.explanation||"").trim()).map(r=>r.qid));
+  add("answer filled unless not_in_corpus", rows.filter(r=>r.status!=="not_in_corpus" && (r.answer==null || r.answer==="" || (Array.isArray(r.answer)&&!r.answer.length))).map(r=>r.qid));
+  add("no answer came from a system error", rows.filter(r=>String(r.explanation||"").startsWith("system error")).map(r=>r.qid));
+  add("trace steps numbered 1..n with step fields", rows.filter(r=>!(r.trace||[]).every((s,i)=>s.step===i+1 && STEP_FIELDS.every(f=>f in s))).map(r=>r.qid));
+  add("LLM step tokens add up to input_tokens / output_tokens", rows.filter(r=>{ const t=r.trace||[];
+      return t.reduce((a,s)=>a+(s.input_tokens||0),0)!==r.input_tokens || t.reduce((a,s)=>a+(s.output_tokens||0),0)!==r.output_tokens; }).map(r=>r.qid));
+  add("every answer has a TigerGraph step", rows.filter(r=>!(r.trace||[]).some(s=>s.tigergraph)).map(r=>r.qid));
+  if (d.qlog_checked) add("every TigerGraph step is in the run's query log (same call_id)", d.qlog_missing);
+  else add("every TigerGraph step is in the run's query log — not checked (imported file has no query log)", [], true);
+  return out;
+}
+
+// ---------- state ----------
+let versions=[], selected="v1", cache={}, pollTimer=null, srcMode="file", qFile=null, impFile=null, lastCompare=null;
+
+async function getVersion(id, fresh){ if (fresh || !cache[id]) cache[id] = await api("/api/version/"+id); return cache[id]; }
+async function refreshVersions(){
+  const j = await api("/api/versions"); versions = j.versions;
+  if (!versions.some(v=>v.id===selected)) selected="v1";
+  renderVersions(); fillCompareSelects(); setRunning(j.run);
+}
+
+// ---------- versions list + view ----------
+function renderVersions(){
+  $("vlist").innerHTML = versions.map(v=>{
+    const st = Object.entries(v.status||{}).map(([k,c])=>`${c} ${esc(k)}`).join(", ");
+    const state = v.state && v.state!=="done" ? ` · <b class="${v.state==="running"?"ok":"no"}">${esc(v.state)}</b>` : "";
+    return `<div class="vitem ${selected===v.id?"sel":""}" data-id="${esc(v.id)}">
+      <span class="nm" data-act="sel"><span class="tag">V${v.num}</span> ${esc(v.name)} ${v.kind==="submitted"?'<span class="tag">submitted · read-only</span>':v.kind==="imported"?'<span class="tag">imported file</span>':""}</span>
+      <span class="meta">${v.n}${v.total&&v.total!==v.n?"/"+v.total:""} answers${st?" · "+st:""}${state}${v.created?" · "+esc(v.created.replace("T"," ")):""}</span>
+      ${v.kind==="submitted"?"":`<button class="sec" data-act="ren">Rename</button><button class="sec" data-act="del">Delete</button>`}</div>`; }).join("");
+}
+function traceTable(a){
+  const rows=(a.trace||[]).map(s=>{
+    const cls=s.tigergraph?"tg":("input_tokens" in s?"llm":"");
+    const what=s.tigergraph?`<code>${esc(s.query)}</code>`:(s.decision?`decision: <b>${esc(s.decision)}</b>`:"");
+    const params=s.tigergraph?s.params:s.args;
+    const note=s.reason?`<div class="small">${esc(s.reason)}</div>`:(s.error?`<div class="no small">${esc(s.error)}</div>`:"");
+    return `<tr class="${cls}"><td>${esc(s.step)}</td><td>${esc(s.tool)}</td><td>${s.tigergraph?"TigerGraph":("input_tokens" in s?"LLM":"system")}</td>
+      <td>${what}${note}</td><td>${params!==undefined?`<code>${esc(JSON.stringify(params))}</code>`:""}</td><td>${s.rows ?? ""}</td>
+      <td>${s.input_tokens ?? ""}</td><td>${s.output_tokens ?? ""}</td><td>${s.ms ?? ""}</td></tr>`; }).join("");
+  return `<table><tr><th>#</th><th>tool</th><th>where</th><th>query / decision</th><th>params / args</th><th>rows</th><th>in tok</th><th>out tok</th><th>ms</th></tr>${rows}</table>
+  <div class="legend small" style="margin-top:4px"><span><i style="background:#FFF3E6;border:1px solid #F2C79A"></i>TigerGraph query</span><span><i style="background:#F0EEFF;border:1px solid #C9C1FF"></i>LLM call</span></div>`;
+}
+const answerBlock = ans => `<pre>${ans==null||ans===""?"(no answer)":esc(typeof ans==="string"?ans:JSON.stringify(ans,null,2))}</pre>`;
+
+async function renderView(){
+  const target=selected; let d;
+  try{ d = await getVersion(target); }catch(e){ $("view").innerHTML=`<p class="no">${esc(e.message)}</p>`; return; }
+  if (target!==selected) return;
+  const rows=d.answers, m=metrics(rows), ck=checks(d), Q=quality(rows,d.scores), q=d.questions||{};
+  const v=versions.find(x=>x.id===d.id)||{}; const n=rows.length||1;
+  const seg=STATUSES.map(s=>{ const c=m.status[s]||0; return c?`<div class="s-${s}" style="width:${100*c/n}%">${c} ${s}</div>`:""; }).join("");
+  const okN=ck.filter(c=>c.ok).length;
+  $("view").innerHTML = `
+  <h2><span class="tag">V${v.num??""}</span> ${esc(d.name)}</h2>
+  ${v.command?`<p class="small">Command: <code>${esc(v.command)}</code>${v.run_seconds?` · ${v.run_seconds} s`:""}</p>`:""}
+  ${rows.length?"":`<p class="small">No answers yet.</p>`}
+  <div class="cards">
+    <div class="card"><b>${m.questions}</b>answers</div>
+    ${Q?`<div class="card"><b>${Q.accuracy.toFixed(1)}%</b>accuracy on ${Q.n} with an answer key (scripts/score.py)</div>
+         <div class="card"><b>${Q.cite_p.toFixed(0)}% / ${Q.cite_r.toFixed(0)}%</b>citation precision / recall</div>`:""}
+    <div class="card"><b>${m.answers_with_tigergraph_step}/${m.questions}</b>answers with a TigerGraph step</div>
+    <div class="card"><b>${(m.latency_ms_p50/1000).toFixed(1)} s</b>median latency (p95 ${(m.latency_ms_p95/1000).toFixed(1)} s)</div>
+    <div class="card"><b>${fmt(Math.round(m.tokens_per_question_avg))}</b>tokens per question</div>
+    <div class="card"><b>${m.llm_calls_per_question_avg} / ${m.tigergraph_queries_per_question_avg}</b>LLM calls / TigerGraph queries per question</div>
+    <div class="card"><b>$${m.cost_usd_total.toFixed(4)}</b>cost</div>
+    <div class="card ${okN===ck.length?"good":"bad"}"><b>${okN}/${ck.length}</b>format checks passed</div>
+  </div>
+  <div class="bar">${seg}</div>
+  <details style="margin:10px 0"><summary><b>Format checks</b> (rules of <code>scripts/check_submission.py</code>)</summary>
+    <table style="margin-top:6px">${ck.map(c=>`<tr><td>${c.na?'<span class="small">n/a</span>':c.ok?'<span class="ok">PASS</span>':'<span class="no">FAIL</span>'}</td><td>${esc(c.name)}</td><td class="small">${esc(c.bad.slice(0,12).join(", "))}${c.bad.length>12?" …":""}</td></tr>`).join("")}</table></details>
+  <details style="margin:10px 0"><summary><b>Metrics as in metrics.json</b></summary><pre>${esc(JSON.stringify(m,null,2))}</pre></details>
+  <h3>Answers</h3>
+  <div class="row" style="margin-bottom:6px;align-items:center">
+    <input type="text" id="flt" placeholder="Filter by qid, question or answer" size="36">
+    <select id="flt-s"><option value="">all statuses</option>${STATUSES.map(s=>`<option>${s}</option>`).join("")}</select>
+    <button class="sec" id="exp-all">Expand all</button><button class="sec" id="col-all">Collapse all</button></div>
+  <div id="qlist">${rows.map((a,i)=>{ const sc=d.scores[a.qid];
+    return `<details class="q" data-i="${i}" data-status="${esc(a.status)}" data-text="${esc((a.qid+" "+(q[a.qid]||"")+" "+canon(a.answer)).toLowerCase())}">
+      <summary><span class="qid">${esc(a.qid)}</span> ${badge(a.status)} ${sc?`<span class="tag">score ${sc.score.toFixed(2)}</span>`:""} <span class="qt">${esc(q[a.qid]||"")}</span>
+      <span class="small">${(a.latency_ms/1000).toFixed(1)} s · ${fmt(a.input_tokens+a.output_tokens)} tok · ${(a.trace||[]).filter(s=>s.tigergraph).length} TG · ${(a.trace||[]).length} steps</span></summary>
+      <div class="qbody"></div></details>`; }).join("")}</div>`;
+  $("qlist").querySelectorAll("details.q").forEach(el=>el.addEventListener("toggle",()=>{
+    if(!el.open||el.dataset.done) return; el.dataset.done=1; const a=rows[+el.dataset.i], sc=d.scores[a.qid];
+    el.querySelector(".qbody").innerHTML = `${q[a.qid]?`<p><b>Question:</b> ${esc(q[a.qid])}</p>`:""}
+      <div class="${sc?"two":""}"><div><b>Answer</b> ${badge(a.status)}${answerBlock(a.answer)}</div>
+      ${sc?`<div><b>Published answer</b> ${badge(sc.gold_status)} <span class="small">score ${sc.score.toFixed(2)} — ${esc(sc.why)}</span>${answerBlock(sc.gold_answer)}</div>`:""}</div>
+      <p><b>Explanation:</b> ${esc(a.explanation)}</p>
+      <p><b>Citations (${(a.citations||[]).length}):</b> ${(a.citations||[]).map(c=>`<code>${esc(c)}</code>`).join(" ")||"—"}</p>
+      <p class="small">input ${fmt(a.input_tokens)} · output ${fmt(a.output_tokens)} tokens · ${fmt(a.latency_ms)} ms</p>${traceTable(a)}`; }));
+  const filt=()=>{ const t=$("flt").value.trim().toLowerCase(), s=$("flt-s").value;
+    $("qlist").querySelectorAll("details.q").forEach(el=>el.classList.toggle("hide",(t&&!el.dataset.text.includes(t))||(s&&el.dataset.status!==s))); };
+  $("flt").oninput=filt; $("flt-s").onchange=filt;
+  $("exp-all").onclick=()=>$("qlist").querySelectorAll("details.q:not(.hide)").forEach(el=>el.open=true);
+  $("col-all").onclick=()=>$("qlist").querySelectorAll("details.q").forEach(el=>el.open=false);
+}
+
+// ---------- new run ----------
+function chosenQuestions(){
+  if (srcMode==="type"){
+    const p=$("q-prefix").value.trim()||"live-";
+    return $("q-text").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).map((t,i)=>({qid:`${p}${String(i+1).padStart(3,"0")}`, question:t}));
+  }
+  if (!qFile) return [];
+  let qs=qFile.rows;
+  const ids=$("q-ids").value.split(/[\s,;]+/).map(s=>s.trim()).filter(Boolean);
+  if (ids.length){ const S=new Set(ids); qs=qs.filter(q=>S.has(q.qid)); }
+  const first=parseInt($("q-first").value,10); if (first>0) qs=qs.slice(0,first);
+  return qs;
+}
+function updateCount(){
+  const qs=chosenQuestions(); const running=!$("run-stop").classList.contains("hide");
+  $("run-count").textContent = qs.length ? `${qs.length} question(s) will run (about ${Math.ceil(qs.length*12/60)} min)` : "";
+  $("run-go").disabled = !qs.length || running;
+}
+function setSrc(mode){ srcMode=mode; $("src-file").classList.toggle("on",mode==="file"); $("src-type").classList.toggle("on",mode==="type");
+  $("pane-file").classList.toggle("hide",mode!=="file"); $("pane-type").classList.toggle("hide",mode!=="type"); updateCount(); }
+function setRunning(st){
+  const on = st && st.running;
+  $("run-stop").classList.toggle("hide",!on); $("run-prog").classList.toggle("hide",!on && !$("prog-console").textContent);
+  $("live").innerHTML = on ? `<span class="ok">● running ${esc(st.id.toUpperCase())}: ${st.done}/${st.total}</span>` : "";
+  if (on){
+    $("prog-bar").style.width=`${100*st.done/Math.max(st.total,1)}%`;
+    $("prog-txt").textContent=`${st.done} of ${st.total} answered · ${st.elapsed_s} s`;
+    $("prog-console").textContent=(st.console||[]).join("\n"); $("prog-console").scrollTop=1e9;
+    if (!pollTimer) pollTimer=setInterval(poll,1500);
+  }
+  updateCount();
+}
+async function poll(){
+  try{
+    const st=await api("/api/run-status");
+    if (st.running){ setRunning(st); if (selected===st.id){ delete cache[st.id]; } return; }
+    clearInterval(pollTimer); pollTimer=null;
+    const was=versions.find(v=>v.state==="running"); await refreshVersions();
+    if (was){ const v=versions.find(x=>x.id===was.id); delete cache[was.id]; selected=was.id; renderVersions(); renderView();
+      $("prog-bar").style.width="100%"; $("prog-txt").textContent=`finished: ${v?v.state:""}`;
+      $("run-msg").innerHTML=`<span class="ok">${esc(v?v.name:was.id)} is ready.</span> <button class="sec" id="go-cmp">Compare with Version 1</button>`;
+      $("go-cmp").onclick=()=>{ $("c-a").dataset.touched=1; $("c-a").value="v1"; $("c-b").value=was.id; location.hash="#compare"; }; }
+  }catch(e){ /* server busy; next tick */ }
+}
+$("run-go").onclick=async()=>{
+  const qs=chosenQuestions(); if(!qs.length) return;
+  $("run-msg").textContent=""; $("prog-console").textContent="starting…"; $("run-prog").classList.remove("hide");
+  try{ const r=await api("/api/run",{name:$("run-name").value, questions:qs}); selected=r.id; $("run-name").value="";
+       await refreshVersions(); renderView(); poll(); if(!pollTimer) pollTimer=setInterval(poll,1500); }
+  catch(e){ $("run-msg").innerHTML=`<span class="no">${esc(e.message)}</span>`; }
+};
+$("run-stop").onclick=async()=>{ await api("/api/stop",{}); $("run-msg").innerHTML=`<span class="small">Stopping… answers finished so far are kept.</span>`; };
+$("src-file").onclick=()=>setSrc("file"); $("src-type").onclick=()=>setSrc("type");
+["q-ids","q-first","q-text","q-prefix"].forEach(id=>$(id).addEventListener("input",updateCount));
+$("f-q").onchange=async e=>{ const f=e.target.files[0]; if(!f) return;
+  const {rows,errors}=parseJSONL(await readFile(f));
+  if (errors.length || !rows.every(r=>"qid" in r && "question" in r)){ qFile=null; $("q-msg").innerHTML=`<span class="no">${esc(f.name)}: each line needs "qid" and "question"${errors.length?" ("+esc(errors[0])+")":""}</span>`; }
+  else { qFile={name:f.name, rows}; $("q-msg").innerHTML=`<span class="ok">${esc(f.name)}: ${rows.length} questions</span>${rows.some(r=>"answer" in r)?' <span class="small">(contains published answers: they are kept apart and used only to score the finished run)</span>':""}`;
+         if(!$("run-name").value) $("run-name").value=f.name.replace(/\.jsonl?$/,"").replace(/^questions_/,"")+" re-run"; }
+  updateCount(); };
+$("f-imp").onchange=async e=>{ const f=e.target.files[0]; impFile=null; if(!f) return;
+  const {rows,errors}=parseJSONL(await readFile(f));
+  if (errors.length || !rows.every(r=>"qid" in r && "trace" in r)){ $("run-msg").innerHTML=`<span class="no">${esc(f.name)}: not an answers file (each line needs qid and trace)</span>`; }
+  else { impFile={name:f.name, rows}; if(!$("imp-name").value) $("imp-name").value=f.name.replace(/\.jsonl?$/,""); }
+  $("imp-go").disabled=!impFile; };
+$("imp-go").onclick=async()=>{ try{ const r=await api("/api/import",{name:$("imp-name").value, file:impFile.name, answers:impFile.rows});
+  selected=r.id; impFile=null; $("f-imp").value=""; $("imp-name").value=""; $("imp-go").disabled=true; await refreshVersions(); renderView(); }
+  catch(e){ $("run-msg").innerHTML=`<span class="no">${esc(e.message)}</span>`; } };
+
+// version actions
+$("vlist").onclick=async e=>{
+  const it=e.target.closest(".vitem"); if(!it) return; const id=it.dataset.id, act=e.target.dataset.act;
+  if (!act || act==="sel"){ selected=id; renderVersions(); renderView(); return; }
+  if (act==="del"){
+    if (!e.target.dataset.armed){ e.target.dataset.armed=1; e.target.textContent="Click again to delete"; setTimeout(()=>{ if(e.target.isConnected){ delete e.target.dataset.armed; e.target.textContent="Delete"; } },3000); return; }
+    try{ await api("/api/delete",{id}); delete cache[id]; if(selected===id) selected="v1"; await refreshVersions(); renderView(); }
+    catch(err){ $("run-msg").innerHTML=`<span class="no">${esc(err.message)}</span>`; } return; }
+  if (act==="ren"){ const v=versions.find(x=>x.id===id), nm=it.querySelector(".nm");
+    nm.innerHTML=`<input type="text" value="${esc(v.name)}" size="30">`; const inp=nm.querySelector("input"); inp.focus(); inp.select();
+    let done=false; const save=async()=>{ if(done) return; done=true; await api("/api/rename",{id,name:inp.value.trim()||v.name}); delete cache[id]; await refreshVersions(); if(selected===id) renderView(); };
+    inp.onkeydown=k=>{ if(k.key==="Enter") save(); if(k.key==="Escape"){ done=true; renderVersions(); } }; inp.onblur=save; }
+};
+$("v-reset").onclick=async e=>{ const b=e.target;
+  if (!b.dataset.armed){ b.dataset.armed=1; b.textContent="Click again: delete every run except Version 1"; setTimeout(()=>{ delete b.dataset.armed; b.textContent="Reset (delete all runs except Version 1)"; },4000); return; }
+  delete b.dataset.armed; b.textContent="Reset (delete all runs except Version 1)";
+  try{ await api("/api/reset",{}); cache={}; selected="v1"; await refreshVersions(); renderView(); $("run-msg").innerHTML=`<span class="ok">All runs deleted. Version 1 is kept.</span>`; }
+  catch(err){ $("run-msg").innerHTML=`<span class="no">${esc(err.message)}</span>`; } };
+
+// ---------- compare ----------
+function fillCompareSelects(){
+  const opts=versions.map(v=>`<option value="${esc(v.id)}">V${v.num} — ${esc(v.name)}</option>`).join("");
+  for (const id of ["c-a","c-b"]){ const keep=$(id).value; $(id).innerHTML=opts; if(versions.some(v=>v.id===keep)) $(id).value=keep; }
+  if (!$("c-a").dataset.touched){ $("c-a").value="v1"; $("c-b").value=versions[versions.length-1].id; }
+}
+function compare(A,B){
+  const mA=Object.fromEntries(A.answers.map(a=>[a.qid,a])), mB=Object.fromEntries(B.answers.map(a=>[a.qid,a]));
+  const common=B.answers.map(b=>b.qid).filter(q=>q in mA);
+  const per=common.map(qid=>{ const a=mA[qid], b=mB[qid], q1=tgSeq(a), q2=tgSeq(b);
+    const r={qid, status_same:a.status===b.status, answer_same:canon(a.answer)===canon(b.answer), citations_same:canon(a.citations)===canon(b.citations),
+      citations_overlap:+jacc(new Set(a.citations||[]),new Set(b.citations||[])).toFixed(3), answer_word_overlap:+jacc(words(a.answer),words(b.answer)).toFixed(3),
+      tg_same:canon(q1)===canon(q2), tg_same_position:q1.filter((x,i)=>q2[i]&&canon(x)===canon(q2[i])).length, tg_a:q1.length, tg_b:q2.length,
+      score_a:A.scores[qid]?.score ?? null, score_b:B.scores[qid]?.score ?? null,
+      tokens_a:a.input_tokens+a.output_tokens, tokens_b:b.input_tokens+b.output_tokens, latency_a:a.latency_ms, latency_b:b.latency_ms};
+    r.identical=r.status_same&&r.answer_same&&r.citations_same; return r; });
+  const rowsA=common.map(q=>mA[q]), rowsB=common.map(q=>mB[q]);
+  return {A:A.name, B:B.name, common:per.length, only_in_A:A.answers.map(a=>a.qid).filter(q=>!(q in mB)), only_in_B:B.answers.map(b=>b.qid).filter(q=>!(q in mA)),
+    metricsA:metrics(rowsA), metricsB:metrics(rowsB), qualityA:quality(rowsA,A.scores), qualityB:quality(rowsB,B.scores), per, mA, mB};
+}
+async function renderCompare(){
+  const ia=$("c-a").value, ib=$("c-b").value; if(!ia||!ib) return;
+  let A,B; try{ [A,B]=await Promise.all([getVersion(ia),getVersion(ib)]); }catch(e){ $("cview").innerHTML=`<p class="no">${esc(e.message)}</p>`; return; }
+  const c=compare(A,B); lastCompare=c; const n=c.common, per=c.per;
+  if (!n){ $("cview").innerHTML=`<p class="no">These two versions have no question (qid) in common.</p>`; return; }
+  const cnt=k=>per.filter(r=>r[k]).length, avg=k=>per.reduce((s,r)=>s+r[k],0)/n;
+  const card=(k,label)=>`<div class="card ${cnt(k)===n?"good":"bad"}"><b>${cnt(k)}/${n}</b>${label}</div>`;
+  const mA=c.metricsA, mB=c.metricsB, qA=c.qualityA, qB=c.qualityB;
+  const line=(label,a,b,f=x=>x,better="")=>{ let d="";
+    if (typeof a==="number" && typeof b==="number" && a!==b){ const up=b>a; const good= better==="high"?up:better==="low"?!up:null;
+      d=`<span class="${good===null?"small":good?"ok":"no"}">${up?"▲":"▼"} ${f(Math.abs(b-a))}</span>`; } else if (typeof a==="number") d=`<span class="small">same</span>`;
+    return `<tr><td>${label}</td><td class="num">${a==null?"—":f(a)}</td><td class="num">${b==null?"—":f(b)}</td><td>${d}</td></tr>`; };
+  const f1=x=>x.toFixed(1), f2=x=>x.toFixed(2), fs=x=>(x/1000).toFixed(1)+" s", fd=x=>"$"+x.toFixed(4), fi=x=>fmt(Math.round(x));
+  $("cview").innerHTML = `
+  <h2>Do they give the same results?</h2>
+  <div class="cards">
+    ${card("identical","fully identical (status + answer + citations)")}
+    ${card("status_same","same status")}${card("answer_same","same answer")}
+    ${card("citations_same",`same citations (overlap ${Math.round(100*avg("citations_overlap"))}%)`)}
+    ${card("tg_same","same TigerGraph query sequence")}
+    <div class="card"><b>${Math.round(100*avg("answer_word_overlap"))}%</b>answer word overlap (avg)</div>
+  </div>
+  ${c.only_in_A.length||c.only_in_B.length?`<p class="small">Compared on the ${n} shared qids (only in A: ${c.only_in_A.length}, only in B: ${c.only_in_B.length}).</p>`:""}
+  <h2>Parameters side by side (on the ${n} shared questions)</h2>
+  <table style="max-width:820px"><tr><th>parameter</th><th>A · V${versions.find(v=>v.id===ia)?.num}</th><th>B · V${versions.find(v=>v.id===ib)?.num}</th><th>B vs A</th></tr>
+    ${qA||qB?line(`accuracy (scripts/score.py, ${qA?.n??qB?.n} with an answer key)`, qA?+qA.accuracy.toFixed(1):null, qB?+qB.accuracy.toFixed(1):null, x=>f1(x)+"%","high")
+      +line("status matches the answer key", qA?+qA.status.toFixed(1):null, qB?+qB.status.toFixed(1):null, x=>f1(x)+"%","high")
+      +line("citation precision", qA?+qA.cite_p.toFixed(1):null, qB?+qB.cite_p.toFixed(1):null, x=>f1(x)+"%","high")
+      +line("citation recall", qA?+qA.cite_r.toFixed(1):null, qB?+qB.cite_r.toFixed(1):null, x=>f1(x)+"%","high")
+      :`<tr><td colspan="4" class="small">Accuracy: no answer key for these questions (only public questions have published answers).</td></tr>`}
+    ${line("answered / partial / not_in_corpus", `${mA.status.answered||0} / ${mA.status.partial||0} / ${mA.status.not_in_corpus||0}`, `${mB.status.answered||0} / ${mB.status.partial||0} / ${mB.status.not_in_corpus||0}`)}
+    ${line("answers with a TigerGraph step", mA.answers_with_tigergraph_step, mB.answers_with_tigergraph_step, x=>x, "high")}
+    ${line("tokens per question", mA.tokens_per_question_avg, mB.tokens_per_question_avg, fi, "low")}
+    ${line("latency median (p50)", mA.latency_ms_p50, mB.latency_ms_p50, fs, "low")}
+    ${line("latency p95", mA.latency_ms_p95, mB.latency_ms_p95, fs, "low")}
+    ${line("LLM calls per question", mA.llm_calls_per_question_avg, mB.llm_calls_per_question_avg, f2, "low")}
+    ${line("TigerGraph queries per question", mA.tigergraph_queries_per_question_avg, mB.tigergraph_queries_per_question_avg, f2)}
+    ${line("trace steps per question", mA.trace_steps_per_question_avg, mB.trace_steps_per_question_avg, f2)}
+    ${line("cost (these questions)", mA.cost_usd_total, mB.cost_usd_total, fd, "low")}
+  </table>
+  <h2>Question by question</h2>
+  <table><tr><th>qid</th><th>status A → B</th><th>answer</th><th>citations</th><th>TigerGraph queries</th><th>score A → B</th><th>tokens A → B</th><th>latency A → B</th></tr>
+  ${per.map(r=>{ const a=c.mA[r.qid], b=c.mB[r.qid]; return `<tr class="${r.identical&&r.tg_same?"same":"diff"}"><td><span class="qid">${esc(r.qid)}</span></td>
+    <td>${badge(a.status)} → ${badge(b.status)}</td>
+    <td>${r.answer_same?'<span class="ok">identical</span>':`<span class="no">differs</span> <span class="small">(${Math.round(100*r.answer_word_overlap)}% words)</span>`}</td>
+    <td>${r.citations_same?'<span class="ok">identical</span>':`<span class="no">${Math.round(100*r.citations_overlap)}% overlap</span>`}</td>
+    <td>${r.tg_same?`<span class="ok">identical</span> (${r.tg_a})`:`<span class="no">${r.tg_same_position} of ${Math.max(r.tg_a,r.tg_b)} same</span>`}</td>
+    <td>${r.score_a==null?"—":r.score_a.toFixed(2)} → ${r.score_b==null?"—":r.score_b.toFixed(2)}</td>
+    <td>${fmt(r.tokens_a)} → ${fmt(r.tokens_b)}</td><td>${(r.latency_a/1000).toFixed(1)} → ${(r.latency_b/1000).toFixed(1)} s</td></tr>`; }).join("")}</table>
+  <h3>Side by side</h3>
+  <div>${per.map(r=>{ const a=c.mA[r.qid], b=c.mB[r.qid], q1=tgSeq(a), q2=tgSeq(b), qt=B.questions[r.qid]||A.questions[r.qid]||"";
+    const tg=Array.from({length:Math.max(q1.length,q2.length)},(_,i)=>{ const x=q1[i], y=q2[i], same=x&&y&&canon(x)===canon(y);
+      const cell=t=>t?`<code>${esc(t[0])}</code> <span class="small">${esc(t[1])}</span> → ${esc(t[2])} rows`:"—";
+      return `<tr class="${same?"same":"diff"}"><td>${i+1}</td><td>${cell(x)}</td><td>${cell(y)}</td></tr>`; }).join("");
+    return `<details class="q"><summary><span class="qid">${esc(r.qid)}</span> ${r.identical&&r.tg_same?'<span class="ok">identical</span>':'<span class="no">differs</span>'} <span class="qt">${esc(qt)}</span></summary>
+      <div class="two"><div><b>A</b> ${badge(a.status)}${answerBlock(a.answer)}<div class="small">citations: ${esc((a.citations||[]).join(", "))||"—"}</div></div>
+      <div><b>B</b> ${badge(b.status)}${answerBlock(b.answer)}<div class="small">citations: ${esc((b.citations||[]).join(", "))||"—"}</div></div></div>
+      <p style="margin-bottom:4px"><b>TigerGraph queries, in order</b></p><table><tr><th>#</th><th>A</th><th>B</th></tr>${tg}</table></details>`; }).join("")}</div>`;
+}
+["c-a","c-b"].forEach(id=>$(id).onchange=()=>{ $("c-a").dataset.touched=1; renderCompare(); });
+$("c-swap").onclick=()=>{ const t=$("c-a").value; $("c-a").value=$("c-b").value; $("c-b").value=t; $("c-a").dataset.touched=1; renderCompare(); };
+$("c-dl").onclick=()=>{ if(!lastCompare) return; const {mA,mB,...out}=lastCompare; download("comparison.json", JSON.stringify(out,null,2)); };
+
+// ---------- tabs ----------
+function showTab(){
+  const t=["#run","#compare"].includes(location.hash)?location.hash.slice(1):"report";
+  for (const k of ["report","run","compare"]){ $("tab-"+k).classList.toggle("hide",k!==t); $("nav-"+k).classList.toggle("on",k===t); }
+  if (t==="compare"){ $("c-a").dataset.touched=$("c-a").dataset.touched||""; renderCompare(); }
+  if (t==="run") renderView();
+}
+window.addEventListener("hashchange", showTab);
+(async()=>{ try{ await refreshVersions(); }catch(e){ document.querySelector("main").insertAdjacentHTML("afterbegin",
+  `<p class="no">Cannot reach the local demo server. Start it with <code>python scripts/demo_server.py</code> and open http://127.0.0.1:8000</p>`); } showTab(); })();
+</script>
+</body>
+</html>
