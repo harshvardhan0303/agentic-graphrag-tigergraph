@@ -83,8 +83,9 @@ code{background:var(--light);padding:1px 4px;border-radius:4px;font-size:12px;wo
 <!-- ============================== RUN ============================== -->
 <section id="tab-run" class="hide">
   <h1>Run questions</h1>
-  <p class="sub">Runs on this laptop with the same command as <code>run.sh</code> (<code>python -m src.v2.run</code>, same <code>.env</code>, same settings) and saves the result as a new version.
-    Version 1 is the submitted run. Results go to <code>out/demo_runs/</code>; the submitted files are never touched.</p>
+  <p class="sub">Runs on this laptop with the same command as <code>run.sh</code> (<code>python -m src.v2.run</code>, same <code>.env</code>, same settings), or one of the
+    comparison pipelines (same LLM), and saves the result as a new version. Version 1 is the submitted run; the submitted RAG and GraphRAG runs on the
+    50 public questions are listed too. Results go to <code>out/demo_runs/</code>; the submitted files are never touched.</p>
 
   <div class="panel">
     <div class="seg"><button id="src-file" class="on">Upload a questions file</button><button id="src-type">Type questions</button></div>
@@ -101,6 +102,10 @@ code{background:var(--light);padding:1px 4px;border-radius:4px;font-size:12px;wo
       <div class="row"><label class="f">qid prefix<input type="text" id="q-prefix" value="live-" size="10"></label></div>
     </div>
     <div class="row" style="margin-top:12px">
+      <label class="f">Pipeline<select id="run-pipe">
+        <option value="agentic">Agentic GraphRAG (the submitted system, run.sh)</option>
+        <option value="graphrag">GraphRAG baseline (vector search + fixed TigerGraph expansion)</option>
+        <option value="rag">RAG baseline (vector search only)</option></select></label>
       <label class="f">Version name<input type="text" id="run-name" placeholder="e.g. hidden re-run" size="26"></label>
       <button class="go" id="run-go" disabled>Run</button>
       <button class="warn hide" id="run-stop">Stop</button>
@@ -140,6 +145,9 @@ code{background:var(--light);padding:1px 4px;border-radius:4px;font-size:12px;wo
     <button id="c-swap" class="sec">Swap</button>
     <button id="c-dl" class="sec">Download comparison (JSON)</button>
   </div>
+  <div class="row small" style="margin:-4px 0 8px;align-items:center">Quick picks:
+    <button class="sec" data-pair="v1,rag1">Agentic vs RAG</button><button class="sec" data-pair="v1,graphrag1">Agentic vs GraphRAG</button>
+    <button class="sec" data-pair="graphrag1,rag1">GraphRAG vs RAG</button><button class="sec" data-pair="latest">V1 vs latest run</button></div>
   <div id="cview"></div>
 </section>
 </main>
@@ -206,6 +214,7 @@ function checks(d){
   add("trace steps numbered 1..n with step fields", rows.filter(r=>!(r.trace||[]).every((s,i)=>s.step===i+1 && STEP_FIELDS.every(f=>f in s))).map(r=>r.qid));
   add("LLM step tokens add up to input_tokens / output_tokens", rows.filter(r=>{ const t=r.trace||[];
       return t.reduce((a,s)=>a+(s.input_tokens||0),0)!==r.input_tokens || t.reduce((a,s)=>a+(s.output_tokens||0),0)!==r.output_tokens; }).map(r=>r.qid));
+  if (d.pipeline==="rag"){ add("every answer has a TigerGraph step — n/a: plain RAG uses vector search only, by design", [], true); return out; }
   add("every answer has a TigerGraph step", rows.filter(r=>!(r.trace||[]).some(s=>s.tigergraph)).map(r=>r.qid));
   if (d.qlog_checked) add("every TigerGraph step is in the run's query log (same call_id)", d.qlog_missing);
   else add("every TigerGraph step is in the run's query log — not checked (imported file has no query log)", [], true);
@@ -228,7 +237,7 @@ function renderVersions(){
     const st = Object.entries(v.status||{}).map(([k,c])=>`${c} ${esc(k)}`).join(", ");
     const state = v.state && v.state!=="done" ? ` · <b class="${v.state==="running"?"ok":"no"}">${esc(v.state)}</b>` : "";
     return `<div class="vitem ${selected===v.id?"sel":""}" data-id="${esc(v.id)}">
-      <span class="nm" data-act="sel"><span class="tag">V${v.num}</span> ${esc(v.name)} ${v.kind==="submitted"?'<span class="tag">submitted · read-only</span>':v.kind==="imported"?'<span class="tag">imported file</span>':""}</span>
+      <span class="nm" data-act="sel"><span class="tag">${esc(v.label||"V"+v.num)}</span> ${esc(v.name)} ${v.kind==="submitted"?'<span class="tag">submitted · read-only</span>':v.kind==="imported"?'<span class="tag">imported file</span>':""}</span>
       <span class="meta">${v.n}${v.total&&v.total!==v.n?"/"+v.total:""} answers${st?" · "+st:""}${state}${v.created?" · "+esc(v.created.replace("T"," ")):""}</span>
       ${v.kind==="submitted"?"":`<button class="sec" data-act="ren">Rename</button><button class="sec" data-act="del">Delete</button>`}</div>`; }).join("");
 }
@@ -253,9 +262,9 @@ async function renderView(){
   const rows=d.answers, m=metrics(rows), ck=checks(d), Q=quality(rows,d.scores), q=d.questions||{};
   const v=versions.find(x=>x.id===d.id)||{}; const n=rows.length||1;
   const seg=STATUSES.map(s=>{ const c=m.status[s]||0; return c?`<div class="s-${s}" style="width:${100*c/n}%">${c} ${s}</div>`:""; }).join("");
-  const okN=ck.filter(c=>c.ok).length;
+  const okN=ck.filter(c=>c.ok&&!c.na).length, ckN=ck.filter(c=>!c.na).length;
   $("view").innerHTML = `
-  <h2><span class="tag">V${v.num??""}</span> ${esc(d.name)}</h2>
+  <h2><span class="tag">${esc(v.label||"V"+(v.num??""))}</span> ${esc(d.name)}</h2>
   ${v.command?`<p class="small">Command: <code>${esc(v.command)}</code>${v.run_seconds?` · ${v.run_seconds} s`:""}</p>`:""}
   ${rows.length?"":`<p class="small">No answers yet.</p>`}
   <div class="cards">
@@ -267,7 +276,7 @@ async function renderView(){
     <div class="card"><b>${fmt(Math.round(m.tokens_per_question_avg))}</b>tokens per question</div>
     <div class="card"><b>${m.llm_calls_per_question_avg} / ${m.tigergraph_queries_per_question_avg}</b>LLM calls / TigerGraph queries per question</div>
     <div class="card"><b>$${m.cost_usd_total.toFixed(4)}</b>cost</div>
-    <div class="card ${okN===ck.length?"good":"bad"}"><b>${okN}/${ck.length}</b>format checks passed</div>
+    <div class="card ${okN===ckN?"good":"bad"}"><b>${okN}/${ckN}</b>format checks passed</div>
   </div>
   <div class="bar">${seg}</div>
   <details style="margin:10px 0"><summary><b>Format checks</b> (rules of <code>scripts/check_submission.py</code>)</summary>
@@ -345,7 +354,7 @@ async function poll(){
 $("run-go").onclick=async()=>{
   const qs=chosenQuestions(); if(!qs.length) return;
   $("run-msg").textContent=""; $("prog-console").textContent="starting…"; $("run-prog").classList.remove("hide");
-  try{ const r=await api("/api/run",{name:$("run-name").value, questions:qs}); selected=r.id; $("run-name").value="";
+  try{ const r=await api("/api/run",{name:$("run-name").value, questions:qs, pipeline:$("run-pipe").value}); selected=r.id; $("run-name").value="";
        await refreshVersions(); renderView(); poll(); if(!pollTimer) pollTimer=setInterval(poll,1500); }
   catch(e){ $("run-msg").innerHTML=`<span class="no">${esc(e.message)}</span>`; }
 };
@@ -388,7 +397,7 @@ $("v-reset").onclick=async e=>{ const b=e.target;
 
 // ---------- compare ----------
 function fillCompareSelects(){
-  const opts=versions.map(v=>`<option value="${esc(v.id)}">V${v.num} — ${esc(v.name)}</option>`).join("");
+  const opts=versions.map(v=>`<option value="${esc(v.id)}">${esc(v.label||"V"+v.num)} — ${esc(v.name)}</option>`).join("");
   for (const id of ["c-a","c-b"]){ const keep=$(id).value; $(id).innerHTML=opts; if(versions.some(v=>v.id===keep)) $(id).value=keep; }
   if (!$("c-a").dataset.touched){ $("c-a").value="v1"; $("c-b").value=versions[versions.length-1].id; }
 }
@@ -430,7 +439,7 @@ async function renderCompare(){
   </div>
   ${c.only_in_A.length||c.only_in_B.length?`<p class="small">Compared on the ${n} shared qids (only in A: ${c.only_in_A.length}, only in B: ${c.only_in_B.length}).</p>`:""}
   <h2>Parameters side by side (on the ${n} shared questions)</h2>
-  <table style="max-width:820px"><tr><th>parameter</th><th>A · V${versions.find(v=>v.id===ia)?.num}</th><th>B · V${versions.find(v=>v.id===ib)?.num}</th><th>B vs A</th></tr>
+  <table style="max-width:820px"><tr><th>parameter</th><th>A · ${esc((x=>x.label||"V"+x.num)(versions.find(v=>v.id===ia)||{}))}</th><th>B · ${esc((x=>x.label||"V"+x.num)(versions.find(v=>v.id===ib)||{}))}</th><th>B vs A</th></tr>
     ${qA||qB?line(`accuracy (scripts/score.py, ${qA?.n??qB?.n} with an answer key)`, qA?+qA.accuracy.toFixed(1):null, qB?+qB.accuracy.toFixed(1):null, x=>f1(x)+"%","high")
       +line("status matches the answer key", qA?+qA.status.toFixed(1):null, qB?+qB.status.toFixed(1):null, x=>f1(x)+"%","high")
       +line("citation precision", qA?+qA.cite_p.toFixed(1):null, qB?+qB.cite_p.toFixed(1):null, x=>f1(x)+"%","high")
@@ -467,6 +476,10 @@ async function renderCompare(){
 }
 ["c-a","c-b"].forEach(id=>$(id).onchange=()=>{ $("c-a").dataset.touched=1; renderCompare(); });
 $("c-swap").onclick=()=>{ const t=$("c-a").value; $("c-a").value=$("c-b").value; $("c-b").value=t; $("c-a").dataset.touched=1; renderCompare(); };
+document.querySelectorAll("[data-pair]").forEach(b=>b.onclick=()=>{ let [a,c]=b.dataset.pair.split(",");
+  if (b.dataset.pair==="latest"){ a="v1"; c=versions[versions.length-1].id; }
+  if (!versions.some(v=>v.id===a)||!versions.some(v=>v.id===c)) return;
+  $("c-a").dataset.touched=1; $("c-a").value=a; $("c-b").value=c; renderCompare(); });
 $("c-dl").onclick=()=>{ if(!lastCompare) return; const {mA,mB,...out}=lastCompare; download("comparison.json", JSON.stringify(out,null,2)); };
 
 // ---------- tabs ----------

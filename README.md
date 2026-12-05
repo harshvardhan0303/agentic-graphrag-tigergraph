@@ -7,6 +7,9 @@ saying honestly when the corpus does not contain an answer (`not_in_corpus`) or 
 > Round 1 (RAG vs GraphRAG vs agentic GraphRAG on the first corpus) is documented in
 > [`docs/ROUND1_README.md`](docs/ROUND1_README.md). Round 2 code lives in `src/v2/`, `gsql/v2/`, `build.sh`, `run.sh`.
 
+**Three pipelines, same LLM, 50 public questions:** RAG **63.5 %** · GraphRAG **67.5 %** · Agentic GraphRAG **84.9 %** accuracy
+([table and method](#rag-vs-graphrag-vs-agentic-graphrag-50-public-questions-same-llm), [`out/pipelines_public.json`](out/pipelines_public.json)).
+
 ## Visual guide
 
 **Full interactive report:** [`docs/round2/report.html`](docs/round2/report.html) — open it in a browser (or via GitHub Pages:
@@ -230,6 +233,46 @@ The hidden questions were never read by anyone on the team; only `run.sh` reads 
 
 **Transparency notes.** Public accuracy is our own deterministic measurement (method in `metrics.json`).
 Both answer files come from one uninterrupted run each of the final code; no answer was re-run or edited.
+
+## RAG vs GraphRAG vs Agentic GraphRAG (50 public questions, same LLM)
+
+All three use **gemini-3.5-flash-lite** (thinking level low, temperature 0, seed 20261130), the **same answer prompt**
+(`src/v2/prompts.ANSWER_SYSTEM`), the same answer format and the same deterministic scorer (`scripts/score.py`).
+Numbers are computed from the answer files by `scripts/compare_pipelines.py` → [`out/pipelines_public.json`](out/pipelines_public.json).
+
+| Metric | RAG | GraphRAG | **Agentic GraphRAG** |
+|---|---|---|---|
+| Accuracy % | 63.5 | 67.5 | **84.9** |
+| Status agreement % (answered / partial / not_in_corpus) | 66.0 | 76.0 | **96.0** |
+| Citation precision % | 73.9 | 80.2 | **97.7** |
+| Citation recall % | 54.5 | 56.1 | **92.0** |
+| Tokens / question | 4,235 | 5,353 | 18,632 |
+| Latency avg / p50 / p95 (s) | 2.22 / 2.09 / 3.75 | 2.22 / 2.14 / 2.83 | 10.44 / 8.04 / 22.14 |
+| LLM calls / question | 1.0 | 1.0 | 6.5 |
+| TigerGraph queries / question | 0 | 3.78 | 3.78 |
+| Cost for 50 questions (USD) | 0.09 | 0.10 | 0.44 |
+
+- **RAG** (`src/baselines/run.py --pipeline rag`): question embedding (gemini-embedding-001, 768 dims) → top-8 of the same 24,571
+  chunks that are loaded into TigerGraph, from a **FAISS 1.16.1** exact inner-product index (cosine) → one answer call. No TigerGraph.
+- **GraphRAG** (`--pipeline graphrag`): the same vector search finds the starting documents, then a **fixed** TigerGraph expansion
+  chosen only by each document's kind (event → results/medals + linked source records + the event series across Games;
+  person/officeholder → offices and successions; film → film facts), then one answer call. No planning.
+- **Agentic GraphRAG** (the submitted system, `run.sh`): plans its own steps, one TigerGraph tool per step, re-plans on what it
+  finds, and settles conflicting sources by authority and time.
+
+The agent costs ~4× the tokens and ~5× the time of the one-shot pipelines and buys **+17 to +21 accuracy points**, far better
+status decisions and citations that are almost all correct: complete lists, multi-part questions and conflicting LA 2028
+records need several targeted lookups, which a single retrieval cannot provide.
+
+Reproduce (after `./build.sh`; needs `pip install -r requirements-baselines.txt`, locked in `requirements-baselines.lock`):
+```bash
+python -m src.baselines.build_index --corpus corpus.jsonl            # embeds the chunks, builds the FAISS index (~4 min)
+python -m src.baselines.run --pipeline rag      --questions questions_public.jsonl --out out/baselines/answers_public_rag.jsonl
+python -m src.baselines.run --pipeline graphrag --questions questions_public.jsonl --out out/baselines/answers_public_graphrag.jsonl
+python scripts/compare_pipelines.py --gold questions_public.jsonl --rag out/baselines/answers_public_rag.jsonl \
+    --graphrag out/baselines/answers_public_graphrag.jsonl --agentic out/answers_public.jsonl --out out/pipelines_public.json
+```
+Answer files with full traces are in `out/baselines/` (GraphRAG's TigerGraph query log: `out/baselines/tg_query_log_answers_public_graphrag.jsonl`).
 
 ## Repository map (Round 2)
 `build.sh`, `run.sh` · `src/v2/` (parse, build, tg, tools, prompts, agent, run) · `src/graph/querylog.py` ·

@@ -5,9 +5,11 @@
 
 What it does
   * Report  - shows docs/round2/report.html (the published report) unchanged.
-  * Run     - takes questions (upload a .jsonl or type them), runs the SAME command as run.sh
+  * Run     - takes questions (upload a .jsonl or type them), runs the SAME command as run.sh (or one of the
+              comparison pipelines: src.baselines.run --pipeline rag|graphrag)
               (python -m src.v2.run, same .env, same settings) and stores the result as a new version.
-              Version 1 = the submitted run (out/answers_public.jsonl + out/answers_hidden.jsonl).
+              Version 1 = the submitted run (out/answers_public.jsonl + out/answers_hidden.jsonl); the submitted
+              RAG and GraphRAG runs on the public questions are there too (read-only).
   * Compare - any two versions, question by question (status, answer, citations, TigerGraph queries,
               accuracy, tokens, latency, cost).
 
@@ -44,7 +46,20 @@ INDEX = RUNS / "versions.json"
 APP = ROOT / "demo" / "index.html"
 V1 = {"id": "v1", "num": 1, "name": "Version 1 — submitted run (public + hidden)", "kind": "submitted",
       "answers": ["out/answers_public.jsonl", "out/answers_hidden.jsonl"],
-      "qlogs": ["out/tg_query_log_answers_public.jsonl", "out/tg_query_log_answers_hidden.jsonl"]}
+      "qlogs": ["out/tg_query_log_answers_public.jsonl", "out/tg_query_log_answers_hidden.jsonl"],
+      "pipeline": "agentic", "label": "V1"}
+# the comparison pipelines' submitted runs on the 50 public questions (README: RAG vs GraphRAG vs Agentic GraphRAG)
+BASELINES = [
+    {"id": "rag1", "num": 1, "label": "RAG", "pipeline": "rag", "kind": "submitted",
+     "name": "RAG baseline — public 50 (same LLM, FAISS vector search)",
+     "answers": ["out/baselines/answers_public_rag.jsonl"], "qlogs": []},
+    {"id": "graphrag1", "num": 1, "label": "GraphRAG", "pipeline": "graphrag", "kind": "submitted",
+     "name": "GraphRAG baseline — public 50 (same LLM, vector search + fixed TigerGraph expansion)",
+     "answers": ["out/baselines/answers_public_graphrag.jsonl"],
+     "qlogs": ["out/baselines/tg_query_log_answers_public_graphrag.jsonl"]},
+]
+PIPELINES = {"agentic": ["-m", "src.v2.run"], "rag": ["-m", "src.baselines.run", "--pipeline", "rag"],
+             "graphrag": ["-m", "src.baselines.run", "--pipeline", "graphrag"]}
 
 LOCK = threading.Lock()
 STATE: dict = {"proc": None, "id": None, "total": 0, "started": 0.0, "stopped": False}
@@ -88,7 +103,7 @@ def save_index(vs: list[dict]) -> None:
 
 
 def all_versions() -> list[dict]:
-    return [V1] + load_index()
+    return [V1] + [b for b in BASELINES if (ROOT / b["answers"][0]).exists()] + load_index()
 
 
 def find(vid: str) -> dict | None:
@@ -128,13 +143,13 @@ def details(v: dict) -> dict:
             scores[r["qid"]] = {"score": round(s, 4), "why": why, "status_ok": r.get("status") == g["status"],
                                 "cite_hit": len(cites & gd), "cite_n": len(cites), "gold_n": len(gd),
                                 "gold_answer": g["answer"], "gold_status": g["status"]}
-    return {"id": v["id"], "name": v["name"], "answers": rows,
+    return {"id": v["id"], "name": v["name"], "pipeline": v.get("pipeline", "agentic"), "answers": rows,
             "questions": {r["qid"]: QTEXT[r["qid"]] for r in rows if r["qid"] in QTEXT},
             "scores": scores, "qlog_checked": bool(v.get("qlogs")), "qlog_missing": missing}
 
 
 def summary(v: dict) -> dict:
-    out = {k: v.get(k) for k in ("id", "num", "name", "kind", "created", "state", "total")}
+    out = {k: v.get(k) for k in ("id", "num", "name", "kind", "created", "state", "total", "label", "pipeline")}
     rows = answers_of(v)
     out["n"] = len(rows)
     out["status"] = {}
@@ -160,10 +175,14 @@ def watcher(vid: str, proc: subprocess.Popen, logf) -> None:
         STATE.update(proc=None, id=None, stopped=False)
 
 
-def start_run(name: str, questions: list[dict]) -> dict:
+def start_run(name: str, questions: list[dict], pipeline: str = "agentic") -> dict:
     with LOCK:
         if STATE["proc"] is not None:
             return {"error": "a run is already in progress"}
+        if pipeline not in PIPELINES:
+            return {"error": f"unknown pipeline {pipeline!r}"}
+        if pipeline != "agentic" and not (ROOT / "data" / "baselines" / "chunks_meta.jsonl").exists():
+            return {"error": "the RAG/GraphRAG vector index is missing: run python -m src.baselines.build_index --corpus <corpus.jsonl> once"}
         qs = [q for q in questions if str(q.get("qid", "")).strip() and str(q.get("question", "")).strip()]
         if not qs:
             return {"error": "no questions with both qid and question"}
@@ -179,17 +198,25 @@ def start_run(name: str, questions: list[dict]) -> dict:
         if gold:                                    # kept apart; the run never sees this file
             write_jsonl(d / "answer_key.jsonl", gold)
         add_questions(qs)
-        v = {"id": vid, "num": num, "name": name.strip() or f"Version {num}", "kind": "run",
+        label = {"agentic": "", "rag": " (RAG)", "graphrag": " (GraphRAG)"}[pipeline]
+        v = {"id": vid, "num": num, "name": (name.strip() or f"Version {num}") + label, "kind": "run", "pipeline": pipeline,
              "created": datetime.now().isoformat(timespec="seconds"), "state": "running", "total": len(qs),
              "answers": [f"out/demo_runs/{vid}/answers.jsonl"], "qlogs": [f"out/demo_runs/{vid}/tg_query_log.jsonl"],
-             "command": f"python -m src.v2.run --questions out/demo_runs/{vid}/questions.jsonl "
-                        f"--out out/demo_runs/{vid}/answers.jsonl --query-log out/demo_runs/{vid}/tg_query_log.jsonl"}
+             "command": "python " + " ".join(PIPELINES[pipeline]) + f" --questions out/demo_runs/{vid}/questions.jsonl "
+                        f"--out out/demo_runs/{vid}/answers.jsonl"
+                        + (f" --query-log out/demo_runs/{vid}/tg_query_log.jsonl" if pipeline == "agentic" else "")}
+        if pipeline == "rag":
+            v["qlogs"] = []                                    # plain RAG never queries TigerGraph
+        elif pipeline == "graphrag":
+            v["qlogs"] = [f"out/demo_runs/{vid}/tg_query_log_answers.jsonl"]   # src.baselines.run names it after --out
         vs.append(v)
         save_index(vs)
         env = dict(os.environ, PYTHONHASHSEED="0", PYTHONUTF8="1", PYTHONUNBUFFERED="1")   # as run.sh
         logf = open(d / "console.log", "w", encoding="utf-8")
-        proc = subprocess.Popen([sys.executable, "-m", "src.v2.run", "--questions", str(d / "questions.jsonl"),
-                                 "--out", str(d / "answers.jsonl"), "--query-log", str(d / "tg_query_log.jsonl")],
+        cmd = [sys.executable, *PIPELINES[pipeline], "--questions", str(d / "questions.jsonl"), "--out", str(d / "answers.jsonl")]
+        if pipeline == "agentic":
+            cmd += ["--query-log", str(d / "tg_query_log.jsonl")]
+        proc = subprocess.Popen(cmd,
                                 cwd=ROOT, env=env, stdout=logf, stderr=subprocess.STDOUT)
         STATE.update(proc=proc, id=vid, total=len(qs), started=time.time(), stopped=False)
         threading.Thread(target=watcher, args=(vid, proc, logf), daemon=True).start()
@@ -243,7 +270,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"versions": [summary(v) for v in all_versions()], "run": run_status()})
         if path == "/api/run-status":
             return self.send(200, run_status())
-        m = re.fullmatch(r"/api/version/(v\d+)", path)
+        m = re.fullmatch(r"/api/version/([a-z]+\d+)", path)
         if m:
             v = find(m.group(1))
             return self.send(200, details(v)) if v else self.send(404, {"error": "no such version"})
@@ -256,7 +283,7 @@ class H(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             return self.send(400, {"error": "bad JSON"})
         if path == "/api/run":
-            r = start_run(str(b.get("name", "")), b.get("questions") or [])
+            r = start_run(str(b.get("name", "")), b.get("questions") or [], str(b.get("pipeline") or "agentic"))
             return self.send(409 if "error" in r else 200, r)
         if path == "/api/stop":
             with LOCK:

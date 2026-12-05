@@ -1,0 +1,10 @@
+{
+  "chunks": 24571,
+  "documents": 3530,
+  "embedding_model": "gemini-embedding-001",
+  "dim": 768,
+  "index": "FAISS IndexFlatIP (exact cosine on L2-normalised vectors)",
+  "faiss_version": "1.16.1",
+  "numpy_version": "2.2.6",
+  "build_seconds": 183
+}

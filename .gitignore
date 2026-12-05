@@ -36,3 +36,9 @@ data/v2/
 !out/tg_query_log_answers_hidden.jsonl
 !out/run_meta_answers_public.json
 !out/run_meta_answers_hidden.json
+
+# Comparison pipelines (RAG / GraphRAG): vector index is rebuilt by src.baselines.build_index; results are committed
+data/baselines/
+!out/baselines/
+!out/pipelines_public.json
+!out/vector_index_info.json

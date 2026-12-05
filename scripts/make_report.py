@@ -247,6 +247,40 @@ def main() -> int:
         yb += 40 + 26 * len(vals)
     (OUT / "efficiency.svg").write_text(svg(1020, yb + 10, "".join(rows)), encoding="utf-8")
 
+    # ---------------- RAG vs GraphRAG vs Agentic GraphRAG (out/pipelines_public.json, scripts/compare_pipelines.py) ----
+    pp = ROOT / "out/pipelines_public.json"
+    PL = json.loads(pp.read_text(encoding="utf-8"))["pipelines"] if pp.exists() else None
+    pipe_html = ""
+    if PL:
+        names = [("rag", "RAG", GREY), ("graphrag", "GraphRAG", PURPLE), ("agentic_graphrag", "Agentic GraphRAG", ORANGE)]
+        groups = [("Accuracy (scripts/score.py)", "accuracy_pct", "%", 100), ("Status correct: answered / partial / not_in_corpus", "status_agreement_pct", "%", 100),
+                  ("Citation precision", "citation_precision_pct", "%", 100), ("Citation recall", "citation_recall_pct", "%", 100),
+                  ("Tokens per question (thousands)", "tokens_per_question_avg", "k", None), ("Average latency (seconds)", "latency_s_avg", " s", None)]
+        rows, yb = [f"<text x='30' y='34' font-size='18' font-weight='700' fill='{NAVY}'>Three pipelines, same LLM, 50 public questions</text>",
+                    f"<text x='30' y='56' font-size='12.5' fill='{GREY}'>gemini-3.5-flash-lite for all three · same answer prompt · same scorer · out/pipelines_public.json</text>"], 72
+        for title, key, unit, mx in groups:
+            vals = [(lab, PL[k][key] / (1000 if unit == "k" else 1), col) for k, lab, col in names]
+            mx = mx or max(v for _, v, _ in vals) * 1.15
+            rows.append(f"<text x='30' y='{yb + 14}' font-size='13.5' font-weight='600' fill='{NAVY}'>{esc(title)}</text>")
+            for j, (lab, v, col) in enumerate(vals):
+                y = yb + 24 + j * 24
+                rows.append(f"<text x='190' y='{y + 13}' text-anchor='end' font-size='12.5' fill='{NAVY}'>{esc(lab)}</text>")
+                rows.append(f"<rect x='200' y='{y + 2}' width='{max(2, 560 * v / mx):.0f}' height='15' rx='4' fill='{col}'/>")
+                rows.append(f"<text x='{208 + 560 * v / mx:.0f}' y='{y + 13}' font-size='12' fill='{NAVY}'>{round(v, 1):g}{unit}</text>")
+            yb += 38 + 24 * len(vals)
+        (OUT / "pipelines.svg").write_text(svg(1020, yb + 10, "".join(rows)), encoding="utf-8")
+        cols = [("Accuracy %", "accuracy_pct"), ("Status agreement %", "status_agreement_pct"), ("Citation precision %", "citation_precision_pct"),
+                ("Citation recall %", "citation_recall_pct"), ("Tokens / question", "tokens_per_question_avg"), ("Latency avg (s)", "latency_s_avg"),
+                ("LLM calls / question", "llm_calls_per_question_avg"), ("TigerGraph queries / question", "tigergraph_queries_per_question_avg"),
+                ("Cost, 50 questions (US$)", "cost_usd_total")]
+        trs = "".join(f"<tr><td>{esc(lab)}</td>" + "".join(f"<td>{PL[k][key]:,}</td>" for k, _, _ in names) + "</tr>" for lab, key in cols)
+        pipe_html = (f"<h3>RAG vs GraphRAG vs Agentic GraphRAG (same LLM)</h3>"
+                     f"<p class='sub'>RAG = FAISS vector search over the same chunks + one answer call. GraphRAG = the same search + a fixed TigerGraph "
+                     f"expansion + one answer call. Agentic GraphRAG = the submitted system. Code: <code>src/baselines/</code>, "
+                     f"<code>scripts/compare_pipelines.py</code>.</p>"
+                     + (OUT / "pipelines.svg").read_text(encoding="utf-8")
+                     + f"<table><tr><th>metric</th>{''.join(f'<th>{esc(lab)}</th>' for _, lab, _ in names)}</tr>{trs}</table>")
+
     # ---------------- HTML report ----------------
     def trace_html(x):
         rows = "".join(
@@ -289,10 +323,10 @@ tr.tg td{{background:#FFF3E6}} tr.llm td{{background:#F0EEFF}} th{{background:{L
 <div class="cards"><div class="card"><b>{mp['accuracy_pct']}%</b>public accuracy</div><div class="card"><b>{round(acc_d,1)}%</b>held-out accuracy</div>
 <div class="card"><b>{mp['answers_with_tigergraph_step'] + mh['answers_with_tigergraph_step']}/100</b>answers with a TigerGraph step</div>
 <div class="card"><b>{mp['latency_ms_p50']/1000:.1f} s</b>median latency (public)</div><div class="card"><b>${mp['cost_usd_total'] + mh['cost_usd_total']:.2f}</b>cost of both runs</div>
-<div class="card"><b>{gc['vertices_total']:,}</b>vertices · {gc['edges_total']:,} edges</div></div>
+<div class="card"><b>{gc['vertices_total']:,}</b>vertices · {gc['edges_total']:,} edges</div>{(f'<div class="card"><b>{PL["rag"]["accuracy_pct"]} → {PL["graphrag"]["accuracy_pct"]} → {PL["agentic_graphrag"]["accuracy_pct"]}%</b>RAG → GraphRAG → Agentic (same LLM)</div>' if PL else '')}</div>
 <h2>1. How it works</h2>{img('architecture.svg')}<h2>2. What is inside the graph</h2>{img('graph_schema.svg')}
 <h2>3. How the agent decides</h2>{img('agent_loop.svg')}<h2>4. Real runs, step by step</h2>{img('example_trace_simple.svg')}{img('example_trace_conflict.svg')}
-<h2>5. Results</h2>{img('accuracy.svg')}{img('status.svg')}{img('efficiency.svg')}
+<h2>5. Results</h2>{pipe_html}<h3>Agentic GraphRAG: public vs held-out, status, efficiency</h3>{img('accuracy.svg')}{img('status.svg')}{img('efficiency.svg')}
 <h2>6. Every public question (click to see answer, published answer and full trace)</h2>{''.join(pub_rows)}
 <h2>7. Hidden questions (our answers' status and cost only — question text is not reproduced)</h2>
 <table><tr><th>qid</th><th>status</th><th>latency s</th><th>tokens</th><th>TigerGraph queries</th><th>trace steps</th><th>citations</th></tr>{hid_rows}</table>
